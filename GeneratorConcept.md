@@ -3,6 +3,9 @@
 Status: strategic proposal. API names in the example are illustrative unless
 already agreed.
 
+Detailed implementation tasks are documented separately in
+[GeneratorImplementationGuide.md](GeneratorImplementationGuide.md).
+
 ## Strategic changes
 
 Replace the module's reflection-based handler discovery and request binding with

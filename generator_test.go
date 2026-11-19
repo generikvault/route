@@ -1,0 +1,169 @@
+package route
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestGeneratePreservesOutput(t *testing.T) {
+	dir := t.TempDir()
+	module, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, content string) {
+		t.Helper()
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(args ...string) (string, error) {
+		cmd := exec.Command("go", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=mod", "GOPROXY=off")
+		data, err := cmd.CombinedOutput()
+		return string(data), err
+	}
+	write("go.mod", fmt.Sprintf("module example.com/app\n\ngo 1.23\n\nrequire %s v0.0.0\nreplace %s => %q\n", routePackage, routePackage, filepath.ToSlash(module)))
+	write("out/out.go",
+		"package generated\n\n//go:generate go run ../cmd/main.go\n\nvar _ = Handler\n")
+	write("main.go", `package main
+import "example.com/app/out"
+func main() { _ = generated.Handler() }
+`)
+	const generator = `package main
+import (
+	"log"
+	routing "github.com/generikvault/route"
+)
+func main() {
+	if err := routing.Generate(routing.Getter("provider/**"), routing.HandlerPackages("**", "endpoint/**")); err != nil {
+		log.Fatal(err)
+	}
+}
+`
+	write("cmd/main.go", generator)
+	const providers = `package provider
+import (
+	"context"
+	"net/http"
+	"strconv"
+)
+func Int(namedPath string) (int, error) { return strconv.Atoi(namedPath) }
+func Any() any { return 1 }
+func ResponseEncoder(context.Context, http.ResponseWriter, *http.Request, any) error { return nil }
+`
+	write("provider/providers.go", providers)
+	const endpoint = "package endpoint\nfunc PostNews(newsID int) error { return nil }\n"
+	write("endpoint/endpoint.go", endpoint)
+	write("endpoint/inactive/excluded.go", "//go:build example_ignored\n\npackage inactive\nfunc PostThisCannotBeDiscovered(_ complex128) {}\n")
+	write("endpoint/endpoint_test.go", "package endpoint\nfunc PostTestCode(_ complex128) {}\n")
+	write("endpoint/nested/go.mod", "module example.com/nested\n\ngo 1.23\n")
+	write("endpoint/nested/endpoint.go", "package nested\nfunc PostNested(_ complex128) {}\n")
+	write("endpoint/vendor/endpoint.go", "package vendor\nfunc PostVendor(_ complex128) {}\n")
+	write("out/out_test.go", `package generated
+import (
+	"net/http/httptest"
+	"testing"
+)
+func TestDefaultError(t *testing.T) {
+	w := httptest.NewRecorder()
+	Handler().ServeHTTP(w, httptest.NewRequest("POST", "/news-id/invalid", nil))
+	if w.Code != 500 { t.Fatalf("status %d", w.Code) }
+}
+`)
+	output := filepath.Join(dir, "out", generatedFile)
+	if log, err := run("generate", "./out"); err != nil {
+		t.Fatalf("first generation: %v\n%s", err, log)
+	}
+	if log, err := run("test", "./..."); err != nil {
+		t.Fatalf("compile fresh output: %v\n%s", err, log)
+	}
+	original, err := os.ReadFile(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldTime := time.Unix(1700000000, 0)
+	if err := os.Chtimes(output, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+	checkOutput := func(t *testing.T) {
+		t.Helper()
+		data, err := os.ReadFile(output)
+		if err != nil || !bytes.Equal(data, original) {
+			t.Fatalf("generated file changed: %v", err)
+		}
+		info, err := os.Stat(output)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !info.ModTime().Equal(oldTime) {
+			t.Fatalf("generated file was rewritten at %v", info.ModTime())
+		}
+	}
+	if log, err := run("generate", "./out"); err != nil {
+		t.Fatalf("second generation: %v\n%s", err, log)
+	}
+	checkOutput(t)
+	for _, tt := range []struct {
+		name, path, content, original string
+		diagnostics                   []string
+	}{
+		{
+			name: "ambiguous", path: "provider/providers.go", original: providers,
+			content:     providers + "func AlsoInt(namedPath string) int { return 1 }\n",
+			diagnostics: []string{"ambiguous", "newsID", "AlsoInt", ".Int", "providers.go:"},
+		},
+		{
+			name: "missing", path: "endpoint/endpoint.go", original: endpoint,
+			content:     "package endpoint\ntype Other int\nfunc PostNews(newsID Other) {}\n",
+			diagnostics: []string{"no compatible getter", "PostNews", "newsID", "Other", "endpoint.go:"},
+		},
+		{
+			name: "duplicate", path: "endpoint/endpoint.go", original: endpoint,
+			content:     endpoint + "func PostDuplicate(NewsID int) {}\n",
+			diagnostics: []string{"duplicate POST /news-id/", "PostNews", "PostDuplicate"},
+		},
+		{
+			name: "inaccessible response", path: "endpoint/endpoint.go", original: endpoint,
+			content:     "package endpoint\ntype hidden int\nfunc PostNews(newsID int) hidden { return 0 }\n",
+			diagnostics: []string{"validate generated routes", "hidden"},
+		},
+		{
+			name: "output dependency", path: "endpoint/endpoint.go", original: endpoint,
+			content:     "package endpoint\nimport \"example.com/app/out\"\nvar _ = generated.Handler\nfunc PostNews(newsID int) {}\n",
+			diagnostics: []string{"endpoint", "out", "import cycle"},
+		},
+		{
+			name: "middleware closure", path: "cmd/main.go", original: generator,
+			content: strings.Replace(strings.Replace(generator, "\"log\"", "\"log\"; \"net/http\"", 1),
+				"routing.Getter", "routing.UseMiddleware(func(h http.Handler) http.Handler { return h }), routing.Getter", 1),
+			diagnostics: []string{"UseMiddleware", "named package function", "main.go:"},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			write(tt.path, tt.content)
+			defer write(tt.path, tt.original)
+			log, err := run("generate", "./out")
+			if err == nil {
+				t.Fatal("generation unexpectedly succeeded")
+			}
+			for _, want := range tt.diagnostics {
+				if !strings.Contains(log, want) {
+					t.Errorf("expected %q in diagnostic:\n%s", want, log)
+				}
+			}
+			checkOutput(t)
+		})
+	}
+}

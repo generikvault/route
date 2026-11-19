@@ -1,0 +1,41 @@
+package model
+
+import (
+	"context"
+	"errors"
+)
+
+type ID int
+type Gitlab string
+type Probe int
+type Store struct{}
+
+var (
+	ErrGetter  = errors.New("getter failed")
+	ErrHandler = errors.New("handler failed")
+	ErrClose   = errors.New("close failed")
+	ErrEncode  = errors.New("encoder failed")
+)
+
+type Trace struct {
+	Events []string
+	NewsID int
+	Error  error
+}
+
+type traceKey struct{}
+
+func WithTrace(ctx context.Context, trace *Trace) context.Context {
+	return context.WithValue(ctx, traceKey{}, trace)
+}
+
+func From(ctx context.Context) *Trace {
+	trace, _ := ctx.Value(traceKey{}).(*Trace)
+	return trace
+}
+
+func Record(ctx context.Context, event string) {
+	if trace := From(ctx); trace != nil {
+		trace.Events = append(trace.Events, event)
+	}
+}

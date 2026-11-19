@@ -1,13 +1,6 @@
-// Package route builds HTTP handlers from functions with the shape
-// func(context.Context, Input) (Output, error).
+// Package route generates typed HTTP adapters from Go handler and getter packages.
 //
-// The route is derived from the fields of Input. Options decide how each field
-// is bound from the request, for example from fixed path segments, path IDs, or
-// the request body.
-//
-// A typical setup combines an HTTP method such as Get or Post, field bindings
-// such as ByType(IntPathIDs()) or ByName("Body", JSONBody()), and a response
-// encoder such as JSONResponse().
-//
-// See ExampleNew for a minimal end-to-end setup.
+// Call Generate from an application's go:generate command, using Getter and
+// HandlerPackages to select the source packages. The output package exposes
+// Handler, which constructs a router.Router ready to serve requests.
 package route
