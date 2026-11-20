@@ -47,14 +47,14 @@ func emitOpenAPI(name string, plan routingPlan) ([]byte, error) {
 	pathNames := make(map[string][]string)
 	for _, handler := range plan.handlers {
 		if err := addOpenAPIRoute(paths, pathNames, handler, handler.remainder != ""); err != nil {
-			return nil, fmt.Errorf("%s: %w", handler.declaration, err)
+			return nil, fmt.Errorf("%s: %w", handler.Function, err)
 		}
 	}
 	// Document the empty remainder when no operation owns the base path.
 	for _, handler := range plan.handlers {
 		if handler.remainder != "" {
 			if err := addOpenAPIRoute(paths, pathNames, handler, false); err != nil {
-				return nil, fmt.Errorf("%s: %w", handler.declaration, err)
+				return nil, fmt.Errorf("%s: %w", handler.Function, err)
 			}
 		}
 	}
@@ -128,10 +128,10 @@ func addOpenAPIRoute(paths map[string]map[string]openAPIOperation, pathNames map
 		status = "2XX"
 	}
 	op := openAPIOperation{
-		Summary:   doc.Synopsis(handler.doc),
+		Summary:   doc.Synopsis(handler.Doc),
 		Responses: map[string]openAPIResponse{status: {Description: "Successful response"}},
 	}
-	if prose := strings.TrimSpace(handler.doc); prose != op.Summary {
+	if prose := strings.TrimSpace(handler.Doc); prose != op.Summary {
 		op.Description = prose
 	}
 	for i, param := range parameters {

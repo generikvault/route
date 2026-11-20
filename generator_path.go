@@ -108,7 +108,7 @@ func (handler *handlerPlan) addProviderPath(arg *argumentPlan) error {
 			continue
 		}
 		if segment.remainder {
-			input := getter.fn.Type().(*types.Signature).Params().At(segment.input)
+			input := getter.Func.Signature().Params().At(segment.input)
 			handler.remainder = argumentName + "-" + strcase.ToKebab(input.Name())
 			continue
 		}
@@ -118,7 +118,7 @@ func (handler *handlerPlan) addProviderPath(arg *argumentPlan) error {
 		arg.variables[segment.input] = len(handler.pathParams)
 		parameter := pathParameter{name: arg.name, typ: arg.typ}
 		if getter.segments != nil {
-			input := getter.fn.Type().(*types.Signature).Params().At(segment.input)
+			input := getter.Func.Signature().Params().At(segment.input)
 			parameter.name = argumentName + "-" + strcase.ToKebab(input.Name())
 			parameter.typ = stringType
 		}

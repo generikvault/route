@@ -1,10 +1,8 @@
-package generate
+package project
 
 import (
 	"errors"
 	"fmt"
-	"go/ast"
-	"go/types"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -14,9 +12,9 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-// Expand resolves a module-relative glob to package directories. A complete
+// expand resolves a module-relative glob to package directories. A complete
 // ** component matches zero or more directories.
-func (env Environment) Expand(pattern string) ([]string, error) {
+func (p *Project) expand(pattern string) ([]string, error) {
 	original := pattern
 	pattern = filepath.ToSlash(pattern)
 	if pattern == "" || strings.HasPrefix(pattern, "/") || filepath.VolumeName(pattern) != "" {
@@ -48,8 +46,8 @@ func (env Environment) Expand(pattern string) ([]string, error) {
 			return nil
 		}
 		seen[key] = true
-		if dir != env.Root {
-			if dir == env.Dir {
+		if dir != p.root {
+			if dir == p.dir {
 				return nil
 			}
 			if _, err := os.Stat(filepath.Join(dir, "go.mod")); !errors.Is(err, fs.ErrNotExist) {
@@ -61,7 +59,7 @@ func (env Environment) Expand(pattern string) ([]string, error) {
 			return err
 		}
 		if index == len(parts) {
-			if dir == env.Dir {
+			if dir == p.dir {
 				return nil
 			}
 			for _, entry := range entries {
@@ -97,7 +95,7 @@ func (env Environment) Expand(pattern string) ([]string, error) {
 		}
 		return nil
 	}
-	if err := walk(env.Root, 0); err != nil {
+	if err := walk(p.root, 0); err != nil {
 		return nil, fmt.Errorf("expand %q: %w", original, err)
 	}
 	var dirs []string
@@ -111,28 +109,50 @@ func (env Environment) Expand(pattern string) ([]string, error) {
 	return dirs, nil
 }
 
-// Destination locates the active files and import path of the output package.
-func (env Environment) Destination(overlay map[string][]byte) (*packages.Package, error) {
-	pattern, err := env.Pattern(env.Dir)
+// loadDestination locates the active files and import path of the output package.
+func (p *Project) loadDestination(overlay map[string][]byte) (destination, error) {
+	pattern, err := p.pattern(p.dir)
 	if err != nil {
-		return nil, err
+		return destination{}, err
 	}
-	pkgs, err := packages.Load(&packages.Config{Dir: env.Root, Overlay: overlay, Mode: packages.NeedName | packages.NeedFiles | packages.NeedModule}, pattern)
+	pkgs, err := p.loadPackages(overlay, packages.NeedName|packages.NeedFiles|packages.NeedModule, pattern)
 	if err != nil {
-		return nil, err
+		return destination{}, err
 	}
 	if len(pkgs) != 1 || pkgs[0].Name == "" || len(pkgs[0].GoFiles) == 0 {
-		if err := Diagnostics(pkgs...); err != nil {
-			return nil, err
+		if err := diagnostics(pkgs...); err != nil {
+			return destination{}, err
 		}
-		return nil, fmt.Errorf("cannot find an active Go package at %s", env.Dir)
+		return destination{}, fmt.Errorf("cannot find an active Go package at %s", p.dir)
 	}
-	return pkgs[0], nil
+	pkg := pkgs[0]
+	moduleName := pkg.Name
+	if pkg.Module != nil {
+		moduleName = pkg.Module.Path
+	}
+	return destination{
+		name: pkg.Name, importPath: pkg.PkgPath, moduleName: moduleName, goFiles: pkg.GoFiles,
+	}, nil
 }
 
-// Pattern returns a Go package pattern for a directory in the module.
-func (env Environment) Pattern(dir string) (string, error) {
-	relative, err := filepath.Rel(env.Root, dir)
+func (p *Project) validateGoFile(path string, content []byte) error {
+	overlay := map[string][]byte{path: content}
+	pkgs, err := p.loadPackages(overlay, packages.LoadSyntax, p.destination.importPath)
+	if err != nil {
+		return err
+	}
+	if err := diagnostics(pkgs...); err != nil {
+		return err
+	}
+	if len(pkgs) != 1 || !slices.Contains(pkgs[0].GoFiles, path) {
+		return fmt.Errorf("Go did not load %s", path)
+	}
+	return nil
+}
+
+// pattern returns a Go package pattern for a directory in the module.
+func (p *Project) pattern(dir string) (string, error) {
+	relative, err := filepath.Rel(p.root, dir)
 	if err != nil {
 		return "", err
 	}
@@ -142,17 +162,17 @@ func (env Environment) Pattern(dir string) (string, error) {
 	return "./" + filepath.ToSlash(relative), nil
 }
 
-// Load loads all patterns in one type universe with an optional in-memory overlay.
-func (env Environment) Load(overlay map[string][]byte, mode packages.LoadMode, patterns ...string) ([]*packages.Package, error) {
+// loadPackages loads all patterns in one type universe with an optional in-memory overlay.
+func (p *Project) loadPackages(overlay map[string][]byte, mode packages.LoadMode, patterns ...string) ([]*packages.Package, error) {
 	return packages.Load(&packages.Config{
-		Dir:     env.Root,
+		Dir:     p.root,
 		Mode:    mode,
 		Overlay: overlay,
 	}, patterns...)
 }
 
-// Diagnostics returns the source errors of the given packages and dependencies.
-func Diagnostics(roots ...*packages.Package) error {
+// diagnostics returns the source errors of the given packages and dependencies.
+func diagnostics(roots ...*packages.Package) error {
 	var messages []string
 	seen := make(map[string]bool)
 	packages.Visit(roots, nil, func(pkg *packages.Package) {
@@ -171,22 +191,21 @@ func Diagnostics(roots ...*packages.Package) error {
 	return errors.New(strings.Join(messages, "\n"))
 }
 
-// NamedFunction resolves an identifier, qualified symbol or method expression
-// to its declared function. Function-valued variables and literals are excluded.
-func NamedFunction(info *types.Info, expression ast.Expr) *types.Func {
-	var name *ast.Ident
-	switch expression := ast.Unparen(expression).(type) {
-	case *ast.Ident:
-		name = expression
-	case *ast.SelectorExpr:
-		if selection := info.Selections[expression]; selection != nil && selection.Kind() != types.MethodExpr {
-			return nil
+func moduleRoot(dir string) (string, error) {
+	for root := dir; ; root = filepath.Dir(root) {
+		module := filepath.Join(root, "go.mod")
+		info, err := os.Stat(module)
+		if err == nil {
+			if !info.Mode().IsRegular() {
+				return "", fmt.Errorf("%s: not a regular module file", module)
+			}
+			return root, nil
 		}
-		name = expression.Sel
+		if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		if filepath.Dir(root) == root {
+			return "", fmt.Errorf("%s: no enclosing go.mod", dir)
+		}
 	}
-	if name == nil {
-		return nil
-	}
-	fn, _ := info.Uses[name].(*types.Func)
-	return fn
 }

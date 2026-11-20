@@ -15,10 +15,10 @@ func emitRoutes(file *generate.File, plan routingPlan) ([]byte, error) {
 	factory := file.NewBlock()
 	router := factory.Define("routes", &ast.UnaryExpr{Op: token.AND, X: &ast.CompositeLit{Type: routerType}})
 	for _, handler := range plan.handlers {
-		name := ast.NewIdent(file.Name("serve" + handler.fn.Name()))
+		name := ast.NewIdent(file.Name("serve" + handler.Func.Name()))
 		adapter, err := emitAdapter(file, plan, handler, name)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", handler.declaration, err)
+			return nil, fmt.Errorf("%s: %w", handler.Function, err)
 		}
 		file.AST.Decls = append(file.AST.Decls, adapter)
 		adapterHandler := invoke(packageMember(file, "net/http", "http", "HandlerFunc"), name)
@@ -146,7 +146,7 @@ func (e *adapterEmitter) bind(body *generate.Block, index int) error {
 
 func (e *adapterEmitter) getterCall(arg argumentPlan) (*ast.CallExpr, error) {
 	g := arg.getter
-	function := e.file.Symbol(g.fn)
+	function := e.file.Symbol(g.Func)
 	if g.generic {
 		typ, err := e.file.Type(arg.typ)
 		if err != nil {
@@ -194,9 +194,9 @@ func (e *adapterEmitter) invokeHandler(body *generate.Block) {
 	var function ast.Expr
 	args := e.args
 	if e.handler.receiver {
-		function, args = member(args[0], e.handler.fn.Name()), args[1:]
+		function, args = member(args[0], e.handler.Func.Name()), args[1:]
 	} else {
-		function = e.file.Symbol(e.handler.fn)
+		function = e.file.Symbol(e.handler.Func)
 	}
 	call := invoke(function, args...)
 	if e.handler.method == "GET" {

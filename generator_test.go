@@ -206,7 +206,7 @@ func TestDefaultError(t *testing.T) {
 		{
 			name: "inaccessible response", path: "endpoint/endpoint.go", original: endpoint,
 			content:     "package endpoint\ntype hidden int\nfunc PostNews(newsID int) hidden { return 0 }\n",
-			diagnostics: []string{"validate generated routes", "hidden"},
+			diagnostics: []string{"validate " + generatedFile, "hidden"},
 		},
 		{
 			name: "output dependency", path: "endpoint/endpoint.go", original: endpoint,

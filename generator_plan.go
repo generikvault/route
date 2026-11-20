@@ -2,8 +2,6 @@ package route
 
 import (
 	"fmt"
-	"go/ast"
-	"go/token"
 	"go/types"
 	"net/http"
 	"reflect"
@@ -13,17 +11,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/ettle/strcase"
-	"golang.org/x/tools/go/packages"
+	"github.com/generikvault/route/internal/project"
 )
 
-type declaration struct {
-	fn  *types.Func
-	pos token.Position
-	doc string
-}
-
-func (d declaration) String() string {
-	return fmt.Sprintf("%s at %s", d.fn.FullName(), d.pos)
+type routingTypes struct {
+	context, request, writer types.Type
 }
 
 type bindingKind uint8
@@ -48,7 +40,7 @@ const (
 )
 
 type getterPlan struct {
-	declaration
+	project.Function
 	name     string
 	byName   bool
 	path     pathKind
@@ -71,7 +63,7 @@ type argumentPlan struct {
 }
 
 type handlerPlan struct {
-	declaration
+	project.Function
 	method     string
 	path       []string
 	pathParams []pathParameter
@@ -94,66 +86,69 @@ var (
 	stringType = types.Typ[types.String]
 )
 
-func planRoutes(source routingSources, cfg generationConfig) (routingPlan, error) {
+func planRoutes(p *project.Project, cfg generationConfig) (routingPlan, error) {
+	contextScope := p.Package("context").Scope()
+	httpScope := p.Package("net/http").Scope()
+	source := routingTypes{
+		context: contextScope.Lookup("Context").Type(),
+		request: types.NewPointer(httpScope.Lookup("Request").Type()),
+		writer:  httpScope.Lookup("ResponseWriter").Type(),
+	}
 	var plan routingPlan
 	var getters []getterPlan
-	var encoder, handleErr declaration
-	for _, pkg := range source.getters {
-		for _, decl := range exportedFunctions(pkg, false) {
-			switch decl.fn.Name() {
-			case "ResponseEncoder":
-				if encoder.fn != nil {
-					return plan, fmt.Errorf("duplicate response encoders: %s and %s", encoder, decl)
-				}
-				if !matchesSignature(decl.fn.Type().(*types.Signature), []types.Type{source.context, source.writer, source.request, anyType}, nil) {
-					return plan, fmt.Errorf("%s: expected func(context.Context, http.ResponseWriter, *http.Request, any)", decl)
-				}
-				encoder = decl
-			case "HandleError":
-				if handleErr.fn != nil {
-					return plan, fmt.Errorf("duplicate error handlers: %s and %s", handleErr, decl)
-				}
-				if !matchesSignature(decl.fn.Type().(*types.Signature), []types.Type{source.context, source.writer, errorType}, nil) {
-					return plan, fmt.Errorf("%s: expected func(context.Context, http.ResponseWriter, error)", decl)
-				}
-				handleErr = decl
-			default:
-				getters = append(getters, classifyGetter(decl, source))
+	var encoder, handleErr project.Function
+	for decl := range p.Functions(project.InPackages(cfg.getters...), project.Exported, project.WithoutReceiver) {
+		switch decl.Func.Name() {
+		case "ResponseEncoder":
+			if encoder.Func != nil {
+				return plan, fmt.Errorf("duplicate response encoders: %s and %s", encoder, decl)
 			}
+			if !matchesSignature(decl.Func.Signature(), []types.Type{source.context, source.writer, source.request, anyType}, nil) {
+				return plan, fmt.Errorf("%s: expected func(context.Context, http.ResponseWriter, *http.Request, any)", decl)
+			}
+			encoder = decl
+		case "HandleError":
+			if handleErr.Func != nil {
+				return plan, fmt.Errorf("duplicate error handlers: %s and %s", handleErr, decl)
+			}
+			if !matchesSignature(decl.Func.Signature(), []types.Type{source.context, source.writer, errorType}, nil) {
+				return plan, fmt.Errorf("%s: expected func(context.Context, http.ResponseWriter, error)", decl)
+			}
+			handleErr = decl
+		default:
+			getters = append(getters, classifyGetter(decl, source))
 		}
 	}
-	plan.encoder, plan.handleErr = encoder.fn, handleErr.fn
-	paths := make(map[string]declaration)
+	plan.encoder, plan.handleErr = encoder.Func, handleErr.Func
+	paths := make(map[string]project.Function)
 	used := make(map[string]bool)
-	for _, pkg := range source.handlers {
-		for _, decl := range exportedFunctions(pkg, true) {
-			method := httpMethod(decl.fn.Name())
-			if method == "" {
-				continue
-			}
-			handler, err := planHandler(decl, method, source, getters, cfg, used)
-			if err != nil {
-				return plan, err
-			}
-			if handler.result != nil && plan.encoder == nil {
-				return plan, fmt.Errorf("%s: value-returning handler requires a ResponseEncoder in a binding package", decl)
-			}
-			key := fmt.Sprintf("%s %q %t", method, handler.path, handler.remainder != "")
-			if existing, ok := paths[key]; ok {
-				segments := slices.Clone(handler.path)
-				for i, segment := range segments {
-					if segment == "" {
-						segments[i] = "<value>"
-					}
-				}
-				if handler.remainder != "" {
-					segments = append(segments, "{"+handler.remainder+"...}")
-				}
-				return plan, fmt.Errorf("duplicate %s /%s: %s and %s", method, strings.Join(segments, "/"), existing, decl)
-			}
-			paths[key] = decl
-			plan.handlers = append(plan.handlers, handler)
+	for decl := range p.Functions(project.InPackages(cfg.handlers...), project.Exported) {
+		method := httpMethod(decl.Func.Name())
+		if method == "" {
+			continue
 		}
+		handler, err := planHandler(decl, method, source, getters, cfg, used)
+		if err != nil {
+			return plan, err
+		}
+		if handler.result != nil && plan.encoder == nil {
+			return plan, fmt.Errorf("%s: value-returning handler requires a ResponseEncoder in a binding package", decl)
+		}
+		key := fmt.Sprintf("%s %q %t", method, handler.path, handler.remainder != "")
+		if existing, ok := paths[key]; ok {
+			segments := slices.Clone(handler.path)
+			for i, segment := range segments {
+				if segment == "" {
+					segments[i] = "<value>"
+				}
+			}
+			if handler.remainder != "" {
+				segments = append(segments, "{"+handler.remainder+"...}")
+			}
+			return plan, fmt.Errorf("duplicate %s /%s: %s and %s", method, strings.Join(segments, "/"), existing, decl)
+		}
+		paths[key] = decl
+		plan.handlers = append(plan.handlers, handler)
 	}
 	if len(plan.handlers) == 0 {
 		return plan, fmt.Errorf("no exported HTTP-prefixed handlers found in %q", cfg.handlers)
@@ -169,40 +164,6 @@ func planRoutes(source routingSources, cfg generationConfig) (routingPlan, error
 		return plan, fmt.Errorf("configured bindings did not match handler arguments: %s", strings.Join(unused, ", "))
 	}
 	return plan, nil
-}
-
-func exportedFunctions(pkg *packages.Package, receivers bool) []declaration {
-	docs := make(map[*types.Func]string)
-	for _, file := range pkg.Syntax {
-		for _, node := range file.Decls {
-			if decl, ok := node.(*ast.FuncDecl); ok && decl.Doc != nil {
-				if fn, ok := pkg.TypesInfo.Defs[decl.Name].(*types.Func); ok {
-					docs[fn] = decl.Doc.Text()
-				}
-			}
-		}
-	}
-	var functions []declaration
-	add := func(fn *types.Func) {
-		if fn.Exported() {
-			functions = append(functions, declaration{fn: fn, pos: pkg.Fset.Position(fn.Pos()), doc: docs[fn]})
-		}
-	}
-	for _, name := range pkg.Types.Scope().Names() {
-		switch obj := pkg.Types.Scope().Lookup(name).(type) {
-		case *types.Func:
-			add(obj)
-		case *types.TypeName:
-			if receivers && !obj.IsAlias() {
-				named := obj.Type().(*types.Named)
-				for i := 0; i < named.NumMethods(); i++ {
-					add(named.Method(i))
-				}
-			}
-		}
-	}
-	slices.SortFunc(functions, func(a, b declaration) int { return strings.Compare(a.fn.FullName(), b.fn.FullName()) })
-	return functions
 }
 
 func httpMethod(name string) string {
@@ -239,8 +200,8 @@ func matchesSignature(sig *types.Signature, inputs, outputs []types.Type) bool {
 	return true
 }
 
-func classifyGetter(decl declaration, source routingSources) getterPlan {
-	g := getterPlan{declaration: decl, name: decl.fn.Name()}
+func classifyGetter(decl project.Function, source routingTypes) getterPlan {
+	g := getterPlan{Function: decl, name: decl.Func.Name()}
 	base, suffix := getterSuffix(g.name)
 	g.name = strcase.ToKebab(base)
 	switch suffix {
@@ -254,8 +215,8 @@ func classifyGetter(decl declaration, source routingSources) getterPlan {
 	if _, nested := getterSuffix(base); nested != "" {
 		g.problem = "combined getter suffixes are unsupported"
 	}
-	sig := decl.fn.Type().(*types.Signature)
-	segments, pathErr := providerPath(decl.doc, sig.Params())
+	sig := decl.Func.Signature()
+	segments, pathErr := providerPath(decl.Doc, sig.Params())
 	g.segments = segments
 	g.generic = sig.TypeParams().Len() != 0
 	if sig.Variadic() {
@@ -333,7 +294,7 @@ func chooseGetter(name string, typ types.Type, getters []getterPlan) (getterPlan
 			continue
 		}
 		if g.problem != "" {
-			rejected = append(rejected, fmt.Sprintf("%s: %s", g.declaration, g.problem))
+			rejected = append(rejected, fmt.Sprintf("%s: %s", g.Function, g.problem))
 			continue
 		}
 		level := 1
@@ -341,8 +302,8 @@ func chooseGetter(name string, typ types.Type, getters []getterPlan) (getterPlan
 			if g.byName {
 				level = 2
 			}
-			if _, err := types.Instantiate(nil, g.fn.Type(), []types.Type{typ}, true); err != nil {
-				rejected = append(rejected, fmt.Sprintf("%s: %v", g.declaration, err))
+			if _, err := types.Instantiate(nil, g.Func.Type(), []types.Type{typ}, true); err != nil {
+				rejected = append(rejected, fmt.Sprintf("%s: %v", g.Function, err))
 				continue
 			}
 		} else if g.byName {
@@ -367,15 +328,15 @@ func chooseGetter(name string, typ types.Type, getters []getterPlan) (getterPlan
 	default:
 		var names []string
 		for _, g := range best {
-			names = append(names, g.declaration.String())
+			names = append(names, g.Function.String())
 		}
 		return getterPlan{}, fmt.Errorf("ambiguous getters for %s %s: %s", name, typ, strings.Join(names, "; "))
 	}
 }
 
-func planHandler(decl declaration, method string, source routingSources, getters []getterPlan, cfg generationConfig, used map[string]bool) (handlerPlan, error) {
-	handler := handlerPlan{declaration: decl, method: method}
-	sig := decl.fn.Type().(*types.Signature)
+func planHandler(decl project.Function, method string, source routingTypes, getters []getterPlan, cfg generationConfig, used map[string]bool) (handlerPlan, error) {
+	handler := handlerPlan{Function: decl, method: method}
+	sig := decl.Func.Signature()
 	if sig.Variadic() || sig.TypeParams().Len() != 0 || sig.RecvTypeParams().Len() != 0 {
 		return handler, fmt.Errorf("%s: variadic or generic handlers are unsupported", decl)
 	}

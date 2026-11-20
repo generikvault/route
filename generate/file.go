@@ -1,3 +1,4 @@
+// Package generate builds generated Go source.
 package generate
 
 import (
@@ -8,9 +9,6 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 )
@@ -27,7 +25,7 @@ type File struct {
 type importName struct{ name, alias string }
 
 // NewFile starts a file in the given Go package.
-func NewFile(packageName, packagePath string) *File {
+func NewFile(packageName, packagePath string, reserved ...string) *File {
 	file := &File{
 		PackagePath: packagePath,
 		AST:         &ast.File{Name: ast.NewIdent(packageName)},
@@ -38,41 +36,10 @@ func NewFile(packageName, packagePath string) *File {
 	for _, name := range types.Universe.Names() {
 		file.names[name] = true
 	}
-	return file
-}
-
-// ReserveDeclarations prevents names colliding with another file's declarations.
-func (f *File) ReserveDeclarations(files []string, excluded string) error {
-	fset := token.NewFileSet()
-	for _, path := range files {
-		if path == excluded {
-			continue
-		}
-		source, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
-		if err != nil {
-			return err
-		}
-		for _, decl := range source.Decls {
-			switch decl := decl.(type) {
-			case *ast.FuncDecl:
-				if decl.Recv == nil {
-					f.names[decl.Name.Name] = true
-				}
-			case *ast.GenDecl:
-				for _, spec := range decl.Specs {
-					switch spec := spec.(type) {
-					case *ast.TypeSpec:
-						f.names[spec.Name.Name] = true
-					case *ast.ValueSpec:
-						for _, name := range spec.Names {
-							f.names[name.Name] = true
-						}
-					}
-				}
-			}
-		}
+	for _, name := range reserved {
+		file.names[name] = true
 	}
-	return nil
+	return file
 }
 
 // Name allocates an identifier using the preferred spelling when available.
@@ -144,38 +111,4 @@ func (f *File) Format(tool string) ([]byte, error) {
 		return nil, err
 	}
 	return format.Source(output.Bytes())
-}
-
-// WriteFile replaces a file with complete, validated content and skips an
-// unchanged write.
-func WriteFile(path string, content []byte) error {
-	mode := fs.FileMode(0644)
-	if old, err := os.ReadFile(path); err == nil {
-		if bytes.Equal(old, content) {
-			return nil
-		}
-		info, err := os.Stat(path)
-		if err != nil {
-			return err
-		}
-		mode = info.Mode().Perm()
-	} else if !os.IsNotExist(err) {
-		return err
-	}
-	temp, err := os.CreateTemp(filepath.Dir(path), ".generate-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(temp.Name())
-	if err = temp.Chmod(mode); err == nil {
-		_, err = temp.Write(content)
-	}
-	closeErr := temp.Close()
-	if err != nil {
-		return err
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	return os.Rename(temp.Name(), path)
 }
