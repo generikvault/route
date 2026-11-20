@@ -27,6 +27,7 @@ func Handler() *router.Router {
 	routes.Register("HEAD", []string{"status"}, false, providers.Outer(providers.Inner(http.HandlerFunc(serveHeadStatus))))
 	routes.Register("PATCH", []string{"work"}, false, providers.Outer(providers.Inner(http.HandlerFunc(servePATCHWork))))
 	routes.Register("POST", []string{}, false, providers.Outer(providers.Inner(http.HandlerFunc(servePostBody))))
+	routes.Register("POST", []string{"module", "", "monitor", ""}, false, providers.Outer(providers.Inner(http.HandlerFunc(servePostMonitor))))
 	routes.Register("POST", []string{"news-id", ""}, false, providers.Outer(providers.Inner(http.HandlerFunc(servePostNews))))
 	routes.Register("PUT", []string{}, false, providers.Outer(providers.Inner(http.HandlerFunc(servePutBody))))
 	routes.Register("DELETE", []string{"remove"}, false, providers.Outer(providers.Inner(http.HandlerFunc(serveDeleteResource))))
@@ -315,6 +316,28 @@ func servePostBody(w http.ResponseWriter, r *http.Request) {
 	writer := router.TrackEncoding(w)
 	if err3 := providers.ResponseEncoder(r.Context(), writer, r, response); err3 != nil {
 		providers.HandleError(r.Context(), writer.ErrorWriter(), fmt.Errorf("%s: %w", "encoding response for github.com/generikvault/route/internal/fixture/handlers.PostBody", err3))
+	}
+}
+func servePostMonitor(w http.ResponseWriter, r *http.Request) {
+	var response string
+	if err3 := func() error {
+		module, err := providers.IntID(router.PathValue(r, 0))
+		if err != nil {
+			return fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/providers.IntID", err)
+		}
+		monitor, err2 := providers.IntID(router.PathValue(r, 1))
+		if err2 != nil {
+			return fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/providers.IntID", err2)
+		}
+		response = handlers.PostMonitor(module, monitor)
+		return nil
+	}(); err3 != nil {
+		providers.HandleError(r.Context(), w, fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/handlers.PostMonitor", err3))
+		return
+	}
+	writer := router.TrackEncoding(w)
+	if err3 := providers.ResponseEncoder(r.Context(), writer, r, response); err3 != nil {
+		providers.HandleError(r.Context(), writer.ErrorWriter(), fmt.Errorf("%s: %w", "encoding response for github.com/generikvault/route/internal/fixture/handlers.PostMonitor", err3))
 	}
 }
 func servePostNews(w http.ResponseWriter, r *http.Request) {

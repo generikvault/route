@@ -9,7 +9,32 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
+
+func TestGeneratedOpenAPIPath(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("internal", "fixture", "api", openAPIFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec struct {
+		Paths map[string]map[string]openAPIOperation `yaml:"paths"`
+	}
+	if err := yaml.Unmarshal(content, &spec); err != nil {
+		t.Fatal(err)
+	}
+	op := spec.Paths["/module/{module-id}/monitor/{monitor-id}"]["post"]
+	if op.Summary == "" || len(op.Parameters) != 2 {
+		t.Fatalf("unexpected monitor operation: %+v", op)
+	}
+	for i, name := range []string{"module-id", "monitor-id"} {
+		param := op.Parameters[i]
+		if param.Name != name || param.In != "path" || !param.Required || param.Schema.Type != "integer" {
+			t.Errorf("unexpected path parameter %d: %+v", i, param)
+		}
+	}
+}
 
 func TestGeneratePreservesOutput(t *testing.T) {
 	dir := t.TempDir()
@@ -85,6 +110,9 @@ func TestDefaultError(t *testing.T) {
 	output := filepath.Join(dir, "out", generatedFile)
 	if log, err := run("generate", "./out"); err != nil {
 		t.Fatalf("first generation: %v\n%s", err, log)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "out", openAPIFile)); !os.IsNotExist(err) {
+		t.Fatalf("OpenAPI output must be opt-in, stat returned %v", err)
 	}
 	if log, err := run("test", "./..."); err != nil {
 		t.Fatalf("compile fresh output: %v\n%s", err, log)

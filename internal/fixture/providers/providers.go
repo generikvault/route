@@ -15,6 +15,14 @@ func Int(namedPath string) (int, error) {
 	return strconv.Atoi(namedPath)
 }
 
+// IntID parses the ID from the request path.
+//
+// Path: {argname}/{id}
+func IntID(id string) (model.ID, error) {
+	value, err := strconv.Atoi(id)
+	return model.ID(value), err
+}
+
 func String(namedPath string) string {
 	return namedPath
 }

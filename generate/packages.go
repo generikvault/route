@@ -117,7 +117,7 @@ func (env Environment) Destination(overlay map[string][]byte) (*packages.Package
 	if err != nil {
 		return nil, err
 	}
-	pkgs, err := packages.Load(&packages.Config{Dir: env.Root, Overlay: overlay, Mode: packages.NeedName | packages.NeedFiles}, pattern)
+	pkgs, err := packages.Load(&packages.Config{Dir: env.Root, Overlay: overlay, Mode: packages.NeedName | packages.NeedFiles | packages.NeedModule}, pattern)
 	if err != nil {
 		return nil, err
 	}

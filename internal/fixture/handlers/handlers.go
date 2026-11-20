@@ -17,6 +17,11 @@ func PostNews(ctx context.Context, newsID int) error {
 	return nil
 }
 
+// PostMonitor selects a monitor in a module.
+func PostMonitor(module, monitor first.ID) string {
+	return fmt.Sprintf("%d/%d", module, monitor)
+}
+
 func GetIt(hello route.Fixed) {}
 
 func GetGitlab(unrelated first.Gitlab) first.Gitlab {

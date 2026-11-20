@@ -30,6 +30,7 @@ func TestGeneratedRoutes(t *testing.T) {
 		events                             []string
 	}{
 		{name: "named path", method: "POST", path: "/news-id/42", status: 200, newsID: 42},
+		{name: "GoDoc path", method: "POST", path: "/module/12/monitor/34", status: 200, response: `"12/34"`, events: []string{"encode"}},
 		{name: "fixed marker and no result", method: "GET", path: "/HELLO", status: 200},
 		{name: "getter path", method: "GET", path: "/gitlab", response: `"event"`, status: 200, events: []string{"encode"}},
 		{name: "escaped slash", method: "GET", path: "/id/a%2Fb", response: `"a/b"`, status: 200, events: []string{"encode"}},

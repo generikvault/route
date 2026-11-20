@@ -90,6 +90,23 @@ A fixed contribution is one segment. Use multiple marker arguments to compose
 a fixed path. For example, `probeAPI, v1 route.Fixed` with
 `FixedNamedPath` yields `/probe-api/v1`.
 
+A provider can declare its full path contribution in a `Path:` paragraph in
+GoDoc. Literal segments can be combined, as in `Path: probe-api/v1`.
+`{argname}` adds the handler argument name in kebab-case as a fixed segment.
+Any other placeholder names a `string` parameter of the provider and passes it
+the decoded value of that segment.
+
+```go
+// IntID parses the ID from the request path.
+//
+// Path: {argname}/{id}
+func IntID(id string) (int, error) { return strconv.Atoi(id) }
+```
+
+With this provider, `PostMonitor(module, monitor int) error` handles
+`POST /module/12/monitor/34`. The parameter names in OpenAPI are `module-id`
+and `monitor-id`, formed from the handler argument and provider parameter.
+
 A `ByName` suffix restricts a provider to matching argument names. A
 concrete name-and-type match takes priority over a generic name match,
 followed by a type-only match. The best applicable match must be unique.
@@ -136,6 +153,15 @@ methods. The same provider rules supply the declared receiver type before
   order. The last middleware is outermost. Pass named, accessible,
   non-generic package functions in this option inside `route.Generate`. Middleware
   should preserve the request context when forwarding the request.
+
+## OpenAPI
+
+Add `route.OpenAPI()` to `route.Generate` to write OpenAPI 3.1 as
+`openapi.yaml` next to `route_generated.go`. The document uses the same route
+plan and includes handler GoDoc, path parameters, and parameters from
+`QueryByName`. Media types and body schemas depend on application providers
+and encoders and are left unspecified. The `x-route-remainder` extension marks
+a path parameter that can capture multiple trailing segments.
 
 ## Runtime and migration
 

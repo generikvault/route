@@ -2,6 +2,7 @@ package route
 
 import (
 	"fmt"
+	"go/ast"
 	"go/token"
 	"go/types"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 type declaration struct {
 	fn  *types.Func
 	pos token.Position
+	doc string
 }
 
 func (d declaration) String() string {
@@ -30,7 +32,7 @@ const (
 	bindGetter bindingKind = iota
 	bindContext
 	bindRequest
-	bindNamedPath
+	bindPathValue
 	bindRemainder
 	bindQuery
 	bindCallback
@@ -50,6 +52,7 @@ type getterPlan struct {
 	name     string
 	byName   bool
 	path     pathKind
+	segments []providerSegment
 	value    types.Type
 	inputs   []bindingKind
 	callback bool
@@ -59,23 +62,24 @@ type getterPlan struct {
 }
 
 type argumentPlan struct {
-	kind     bindingKind
-	name     string
-	typ      types.Type
-	getter   getterPlan
-	variable int
-	query    queryPlan
+	kind      bindingKind
+	name      string
+	typ       types.Type
+	getter    getterPlan
+	variables map[int]int
+	query     queryPlan
 }
 
 type handlerPlan struct {
 	declaration
-	method    string
-	path      []string
-	remainder bool
-	receiver  bool
-	arguments []argumentPlan
-	result    types.Type
-	hasError  bool
+	method     string
+	path       []string
+	pathParams []pathParameter
+	remainder  bool
+	receiver   bool
+	arguments  []argumentPlan
+	result     types.Type
+	hasError   bool
 }
 
 type routingPlan struct {
@@ -169,10 +173,20 @@ func planRoutes(source routingSources, cfg generationConfig) (routingPlan, error
 }
 
 func exportedFunctions(pkg *packages.Package, receivers bool) []declaration {
+	docs := make(map[*types.Func]string)
+	for _, file := range pkg.Syntax {
+		for _, node := range file.Decls {
+			if decl, ok := node.(*ast.FuncDecl); ok && decl.Doc != nil {
+				if fn, ok := pkg.TypesInfo.Defs[decl.Name].(*types.Func); ok {
+					docs[fn] = decl.Doc.Text()
+				}
+			}
+		}
+	}
 	var functions []declaration
 	add := func(fn *types.Func) {
 		if fn.Exported() {
-			functions = append(functions, declaration{fn: fn, pos: pkg.Fset.Position(fn.Pos())})
+			functions = append(functions, declaration{fn: fn, pos: pkg.Fset.Position(fn.Pos()), doc: docs[fn]})
 		}
 	}
 	for _, name := range pkg.Types.Scope().Names() {
@@ -242,6 +256,8 @@ func classifyGetter(decl declaration, source routingSources) getterPlan {
 		g.problem = "combined getter suffixes are unsupported"
 	}
 	sig := decl.fn.Type().(*types.Signature)
+	segments, pathErr := providerPath(decl.doc, sig.Params())
+	g.segments = segments
 	g.generic = sig.TypeParams().Len() != 0
 	if sig.Variadic() {
 		g.problem = "variadic getters are unsupported"
@@ -261,12 +277,14 @@ func classifyGetter(decl declaration, source routingSources) getterPlan {
 			g.inputs = append(g.inputs, bindContext)
 		case types.Identical(param.Type(), source.request):
 			g.inputs = append(g.inputs, bindRequest)
-		case param.Name() == "namedPath" && types.Identical(param.Type(), stringType):
+		case slices.ContainsFunc(segments, func(segment providerSegment) bool { return segment.input == i }):
+			g.inputs = append(g.inputs, bindPathValue)
+		case segments == nil && param.Name() == "namedPath" && types.Identical(param.Type(), stringType):
 			if g.path == fixedPath || g.path == variablePath {
 				g.problem = "namedPath conflicts with a fixed Path suffix or another namedPath input"
 			}
 			g.path = variablePath
-			g.inputs = append(g.inputs, bindNamedPath)
+			g.inputs = append(g.inputs, bindPathValue)
 		default:
 			callback, ok := param.Type().Underlying().(*types.Signature)
 			if i != sig.Params().Len()-1 || !ok || callback.Params().Len() != 1 {
@@ -284,6 +302,9 @@ func classifyGetter(decl declaration, source routingSources) getterPlan {
 	}
 	if g.generic && (sig.TypeParams().Len() != 1 || g.value == nil || !types.Identical(g.value, sig.TypeParams().At(0))) {
 		g.problem = "generic getter must deliver its single type parameter directly"
+	}
+	if pathErr != nil {
+		g.problem = pathErr.Error()
 	}
 	return g
 }
@@ -378,7 +399,6 @@ func planHandler(decl declaration, method string, source routingSources, getters
 	for i := 0; i < sig.Params().Len(); i++ {
 		params = append(params, sig.Params().At(i))
 	}
-	var nextVariable int
 	for i, param := range params {
 		name, typ := param.Name(), param.Type()
 		argument := argumentPlan{name: name, typ: typ}
@@ -400,7 +420,6 @@ func planHandler(decl declaration, method string, source routingSources, getters
 			}
 			argument.name = name
 			var err error
-			var fixed string
 			switch {
 			case configured && kind == bindRemainder:
 				if !types.Identical(typ, types.NewSlice(stringType)) {
@@ -417,27 +436,11 @@ func planHandler(decl declaration, method string, source routingSources, getters
 			default:
 				argument.getter, err = chooseGetter(name, typ, getters)
 				if err == nil {
-					switch argument.getter.path {
-					case fixedPath:
-						fixed = argument.getter.name
-					case namedFixedPath, variablePath:
-						fixed = strcase.ToKebab(name)
-					}
-					if argument.getter.path != noPath && (fixed == "" || handler.remainder) {
-						return handler, fmt.Errorf("%s: argument %s cannot add a path segment %q after remainder or with an empty name", decl, name, fixed)
-					}
+					err = handler.addProviderPath(&argument)
 				}
 			}
 			if err != nil {
 				return handler, fmt.Errorf("%s: argument %s: %w", decl, name, err)
-			}
-			if fixed != "" {
-				handler.path = append(handler.path, strings.ToLower(fixed))
-				if argument.getter.path == variablePath {
-					argument.variable = nextVariable
-					nextVariable++
-					handler.path = append(handler.path, "")
-				}
 			}
 		}
 		handler.arguments = append(handler.arguments, argument)

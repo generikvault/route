@@ -14,6 +14,7 @@ func main() {
 		routing.ReceiverByHttpPrefix(),
 		routing.RemainingPathByName("tail"),
 		routing.QueryByName("params"),
+		routing.OpenAPI(),
 		routing.UseMiddleware(web.Inner, web.Outer),
 	); err != nil {
 		log.Fatal(err)

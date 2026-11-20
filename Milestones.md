@@ -16,12 +16,6 @@ Callers can then pass dependencies they already have, such as a service, when
 constructing the router. How the parameters are declared and how bindings
 refer to them are open.
 
-## Multi-segment paths
-
-Provide a concise way to express fixed paths such as `/probe-api/v1` and
-`/api/monitor`. Today, each fixed segment requires a separate marker argument.
-The syntax and where it belongs in handler or binding configuration are open.
-
 ## Direct passing of matched path segments
 
 Pass matched variable segments and any trailing segments directly from the
@@ -35,11 +29,10 @@ reports dependency cycles, when consumers share a value within a request, and
 how long scoped resources stay open. Decide whether response encoders and error
 handlers can also use provider dependencies.
 
-## OpenAPI
+## OpenAPI metadata
 
-Decide whether the generator should emit an OpenAPI specification. If it does,
-define which parts can be derived from handlers and bindings and which require
-explicit metadata.
+Define how applications document request bodies, response bodies, media types,
+and status codes for the generated OpenAPI specification.
 
 ## HTTP compatibility
 

@@ -192,14 +192,14 @@ func (e *adapterEmitter) getterCall(arg argumentPlan) (*ast.CallExpr, error) {
 		function = &ast.IndexExpr{X: function, Index: typ}
 	}
 	var inputs []ast.Expr
-	for _, input := range g.inputs {
+	for i, input := range g.inputs {
 		switch input {
 		case bindContext:
 			inputs = append(inputs, e.context())
 		case bindRequest:
 			inputs = append(inputs, e.request)
-		case bindNamedPath:
-			inputs = append(inputs, invoke(packageMember(e.file, routerPackage, "router", "PathValue"), e.request, integer(arg.variable)))
+		case bindPathValue:
+			inputs = append(inputs, invoke(packageMember(e.file, routerPackage, "router", "PathValue"), e.request, integer(arg.variables[i])))
 		}
 	}
 	return invoke(function, inputs...), nil

@@ -30,6 +30,7 @@ type generationConfig struct {
 	getters, handlers []string
 	receivers         bool
 	middleware        int
+	openAPI           bool
 	bindings          map[string]bindingKind
 }
 
@@ -67,6 +68,14 @@ func RemainingPathByName(name string) GenerateOption {
 // QueryByName binds a struct, or pointer to a struct, from URL query values.
 func QueryByName(name string) GenerateOption {
 	return configureBinding(name, bindQuery)
+}
+
+// OpenAPI also writes openapi.yaml alongside the generated routing factory.
+func OpenAPI() GenerateOption {
+	return func(cfg *generationConfig) error {
+		cfg.openAPI = true
+		return nil
+	}
 }
 
 func configureBinding(name string, kind bindingKind) GenerateOption {
@@ -141,6 +150,25 @@ func Generate(options ...GenerateOption) error {
 	if err != nil {
 		return err
 	}
+	var specification []byte
+	if cfg.openAPI {
+		name := env.Package
+		if destination.Module != nil {
+			name = destination.Module.Path
+		}
+		specification, err = emitOpenAPI(name, plan)
+		if err != nil {
+			return fmt.Errorf("generate %s: %w", openAPIFile, err)
+		}
+		path := filepath.Join(env.Dir, openAPIFile)
+		if content, err := os.ReadFile(path); err == nil {
+			if !bytes.HasPrefix(content, []byte(openAPIHeader+"\n")) && !bytes.HasPrefix(content, []byte(openAPIHeader+"\r\n")) {
+				return fmt.Errorf("%s: refusing to replace a file without the %s generated header", path, generatorName)
+			}
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+	}
 	plan.middleware = middleware
 	file := generate.NewFile(env.Package, destination.PkgPath)
 	if err := file.ReserveDeclarations(destination.GoFiles, output); err != nil {
@@ -161,7 +189,13 @@ func Generate(options ...GenerateOption) error {
 	if len(pkgs) != 1 || !slices.Contains(pkgs[0].GoFiles, output) {
 		return fmt.Errorf("validate generated routes: Go did not load %s", output)
 	}
-	return generate.WriteFile(output, content)
+	if err := generate.WriteFile(output, content); err != nil {
+		return err
+	}
+	if cfg.openAPI {
+		return generate.WriteFile(filepath.Join(env.Dir, openAPIFile), specification)
+	}
+	return nil
 }
 
 func generatorMiddleware(env generate.Environment, destination string, count int) ([]*types.Func, error) {
