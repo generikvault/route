@@ -79,18 +79,17 @@ func emitAdapter(file *generate.File, plan routingPlan, handler handlerPlan, nam
 	}
 	run := &ast.FuncLit{Type: functionType(nil, field(nil, ast.NewIdent("error"))), Body: block(work...)}
 	errName := ast.NewIdent(local("err"))
-	report := func(context string, writer ast.Expr) ast.Expr {
-		errArg := wrapError(file, context, errName)
+	report := func(writer ast.Expr) ast.Expr {
 		if plan.handleErr != nil {
-			return invoke(file.Symbol(plan.handleErr), e.context(), writer, errArg)
+			return invoke(file.Symbol(plan.handleErr), e.context(), writer, errName)
 		}
-		return invoke(packageMember(file, "net/http", "http", "Error"), writer, invoke(member(errArg, "Error")),
+		return invoke(packageMember(file, "net/http", "http", "Error"), writer, invoke(member(errName, "Error")),
 			packageMember(file, "net/http", "http", "StatusInternalServerError"))
 	}
 	body = append(body, &ast.IfStmt{
 		Init: define(errName, invoke(run)),
 		Cond: binary(errName, token.NEQ, ast.NewIdent("nil")),
-		Body: block(statement(report(handler.fn.FullName(), w)), returning()),
+		Body: block(statement(report(w)), returning()),
 	})
 	if e.response != nil {
 		if e.ready != nil {
@@ -107,7 +106,7 @@ func emitAdapter(file *generate.File, plan routingPlan, handler handlerPlan, nam
 			&ast.IfStmt{
 				Init: define(errName, invoke(file.Symbol(plan.encoder), e.context(), writer, e.request, e.response)),
 				Cond: binary(errName, token.NEQ, ast.NewIdent("nil")),
-				Body: block(statement(report("encoding response for "+handler.fn.FullName(), invoke(member(writer, "ErrorWriter"))))),
+				Body: block(statement(report(invoke(member(writer, "ErrorWriter"))))),
 			},
 		)
 	}
@@ -167,7 +166,7 @@ func (e *adapterEmitter) bind(index int) ([]ast.Stmt, error) {
 			if arg.getter.hasError {
 				failure := ast.NewIdent(e.local("err"))
 				body = append(body, assign(token.DEFINE, []ast.Expr{value, failure}, getterCall),
-					returnIfError(failure, wrapError(e.file, arg.getter.fn.FullName(), failure)))
+					returnIfError(failure))
 			} else {
 				body = append(body, define(value, getterCall))
 			}
@@ -220,7 +219,6 @@ func (e *adapterEmitter) callback(arg argumentPlan, value *ast.Ident, getterCall
 		Body: block(append([]ast.Stmt{capture}, nested...)...),
 	}
 	getterCall.Args = append(getterCall.Args, callback)
-	wrapped := wrapError(e.file, arg.getter.fn.FullName(), getterErr)
 	bothFailed := binary(binary(scopeErr, token.NEQ, ast.NewIdent("nil")), token.LAND, &ast.UnaryExpr{
 		Op: token.NOT, X: invoke(packageMember(e.file, "errors", "errors", "Is"), getterErr, scopeErr),
 	})
@@ -230,8 +228,8 @@ func (e *adapterEmitter) callback(arg argumentPlan, value *ast.Ident, getterCall
 		&ast.IfStmt{
 			Cond: binary(getterErr, token.NEQ, ast.NewIdent("nil")),
 			Body: block(
-				&ast.IfStmt{Cond: bothFailed, Body: block(returning(invoke(packageMember(e.file, "errors", "errors", "Join"), scopeErr, wrapped)))},
-				returning(wrapped),
+				&ast.IfStmt{Cond: bothFailed, Body: block(returning(invoke(packageMember(e.file, "errors", "errors", "Join"), scopeErr, getterErr)))},
+				returning(getterErr),
 			),
 		},
 		returning(scopeErr),
@@ -346,7 +344,7 @@ func (e *adapterEmitter) parseQueryScalar(raw ast.Expr, query queryField) ([]ast
 		parsed, errName := ast.NewIdent(e.local("parsed")), ast.NewIdent(e.local("err"))
 		statements = append(statements,
 			assign(token.DEFINE, []ast.Expr{parsed, errName}, invoke(packageMember(e.file, "strconv", "strconv", parser), raw)),
-			returnIfError(errName, wrapError(e.file, "query field "+query.field, errName)),
+			returnIfError(errName),
 		)
 		value = parsed
 	}
@@ -416,12 +414,8 @@ func binary(left ast.Expr, op token.Token, right ast.Expr) ast.Expr {
 	return &ast.BinaryExpr{X: left, Op: op, Y: right}
 }
 
-func returnIfError(name, failure ast.Expr) ast.Stmt {
-	return &ast.IfStmt{Cond: binary(name, token.NEQ, ast.NewIdent("nil")), Body: block(returning(failure))}
-}
-
-func wrapError(file *generate.File, context string, failure ast.Expr) ast.Expr {
-	return invoke(packageMember(file, "fmt", "fmt", "Errorf"), literal("%s: %w"), literal(context), failure)
+func returnIfError(failure ast.Expr) ast.Stmt {
+	return &ast.IfStmt{Cond: binary(failure, token.NEQ, ast.NewIdent("nil")), Body: block(returning(failure))}
 }
 
 func literal(value string) *ast.BasicLit {

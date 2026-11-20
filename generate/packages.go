@@ -121,8 +121,11 @@ func (env Environment) Destination(overlay map[string][]byte) (*packages.Package
 	if err != nil {
 		return nil, err
 	}
-	if len(pkgs) != 1 || pkgs[0].Name != env.Package {
-		return nil, fmt.Errorf("cannot find active package %s at %s", env.Package, env.Dir)
+	if len(pkgs) != 1 || pkgs[0].Name == "" || len(pkgs[0].GoFiles) == 0 {
+		if err := Diagnostics(pkgs...); err != nil {
+			return nil, err
+		}
+		return nil, fmt.Errorf("cannot find an active Go package at %s", env.Dir)
 	}
 	return pkgs[0], nil
 }

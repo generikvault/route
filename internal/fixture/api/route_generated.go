@@ -45,7 +45,7 @@ func serveGetFileIndex(w http.ResponseWriter, r *http.Request) {
 		response = handlers.GetFileIndex(files, index)
 		return nil
 	}(); err != nil {
-		providers.HandleError(r.Context(), w, fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/handlers.GetFileIndex", err))
+		providers.HandleError(r.Context(), w, err)
 		return
 	}
 	if r.Method == http.MethodHead {
@@ -53,7 +53,7 @@ func serveGetFileIndex(w http.ResponseWriter, r *http.Request) {
 	}
 	writer := router.TrackEncoding(w)
 	if err := providers.ResponseEncoder(r.Context(), writer, r, response); err != nil {
-		providers.HandleError(r.Context(), writer.ErrorWriter(), fmt.Errorf("%s: %w", "encoding response for github.com/generikvault/route/internal/fixture/handlers.GetFileIndex", err))
+		providers.HandleError(r.Context(), writer.ErrorWriter(), err)
 	}
 }
 func serveGetFiles(w http.ResponseWriter, r *http.Request) {
@@ -66,7 +66,7 @@ func serveGetFiles(w http.ResponseWriter, r *http.Request) {
 		response = handlers.GetFiles(files)
 		return nil
 	}(); err != nil {
-		providers.HandleError(r.Context(), w, fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/handlers.GetFiles", err))
+		providers.HandleError(r.Context(), w, err)
 		return
 	}
 	if r.Method == http.MethodHead {
@@ -74,7 +74,7 @@ func serveGetFiles(w http.ResponseWriter, r *http.Request) {
 	}
 	writer := router.TrackEncoding(w)
 	if err := providers.ResponseEncoder(r.Context(), writer, r, response); err != nil {
-		providers.HandleError(r.Context(), writer.ErrorWriter(), fmt.Errorf("%s: %w", "encoding response for github.com/generikvault/route/internal/fixture/handlers.GetFiles", err))
+		providers.HandleError(r.Context(), writer.ErrorWriter(), err)
 	}
 }
 func serveGetFilters(w http.ResponseWriter, r *http.Request) {
@@ -93,7 +93,7 @@ func serveGetFilters(w http.ResponseWriter, r *http.Request) {
 		}
 		parsed, err := strconv.Atoi(values[0])
 		if err != nil {
-			return fmt.Errorf("%s: %w", "query field UserID", err)
+			return err
 		}
 		params.UserID = parsed
 		values2 := query["on"]
@@ -103,7 +103,7 @@ func serveGetFilters(w http.ResponseWriter, r *http.Request) {
 			}
 			parsed2, err2 := strconv.ParseBool(values2[0])
 			if err2 != nil {
-				return fmt.Errorf("%s: %w", "query field Enabled", err2)
+				return err2
 			}
 			item := parsed2
 			params.Enabled = &item
@@ -120,7 +120,7 @@ func serveGetFilters(w http.ResponseWriter, r *http.Request) {
 			}
 			parsed3, err3 := strconv.Atoi(values4[0])
 			if err3 != nil {
-				return fmt.Errorf("%s: %w", "query field Optional", err3)
+				return err3
 			}
 			item2 := parsed3
 			params.Optional = &item2
@@ -132,7 +132,7 @@ func serveGetFilters(w http.ResponseWriter, r *http.Request) {
 		response = handlers.GetFilters(params, filters)
 		return nil
 	}(); err4 != nil {
-		providers.HandleError(r.Context(), w, fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/handlers.GetFilters", err4))
+		providers.HandleError(r.Context(), w, err4)
 		return
 	}
 	if r.Method == http.MethodHead {
@@ -140,7 +140,7 @@ func serveGetFilters(w http.ResponseWriter, r *http.Request) {
 	}
 	writer := router.TrackEncoding(w)
 	if err4 := providers.ResponseEncoder(r.Context(), writer, r, response); err4 != nil {
-		providers.HandleError(r.Context(), writer.ErrorWriter(), fmt.Errorf("%s: %w", "encoding response for github.com/generikvault/route/internal/fixture/handlers.GetFilters", err4))
+		providers.HandleError(r.Context(), writer.ErrorWriter(), err4)
 	}
 }
 func serveGetGitlab(w http.ResponseWriter, r *http.Request) {
@@ -148,7 +148,7 @@ func serveGetGitlab(w http.ResponseWriter, r *http.Request) {
 	if err2 := func() error {
 		unrelated, err := providers.GitlabPath(r)
 		if err != nil {
-			return fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/providers.GitlabPath", err)
+			return err
 		}
 		if r.Method == http.MethodHead {
 			return nil
@@ -156,7 +156,7 @@ func serveGetGitlab(w http.ResponseWriter, r *http.Request) {
 		response = handlers.GetGitlab(unrelated)
 		return nil
 	}(); err2 != nil {
-		providers.HandleError(r.Context(), w, fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/handlers.GetGitlab", err2))
+		providers.HandleError(r.Context(), w, err2)
 		return
 	}
 	if r.Method == http.MethodHead {
@@ -164,7 +164,7 @@ func serveGetGitlab(w http.ResponseWriter, r *http.Request) {
 	}
 	writer := router.TrackEncoding(w)
 	if err2 := providers.ResponseEncoder(r.Context(), writer, r, response); err2 != nil {
-		providers.HandleError(r.Context(), writer.ErrorWriter(), fmt.Errorf("%s: %w", "encoding response for github.com/generikvault/route/internal/fixture/handlers.GetGitlab", err2))
+		providers.HandleError(r.Context(), writer.ErrorWriter(), err2)
 	}
 }
 func serveGetHeadFallback(w http.ResponseWriter, r *http.Request) {
@@ -186,13 +186,13 @@ func serveGetHeadFallback(w http.ResponseWriter, r *http.Request) {
 		})
 		if err != nil {
 			if scopeErr != nil && !errors.Is(err, scopeErr) {
-				return errors.Join(scopeErr, fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/providers.MonitorProbe", err))
+				return errors.Join(scopeErr, err)
 			}
-			return fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/providers.MonitorProbe", err)
+			return err
 		}
 		return scopeErr
 	}(); err2 != nil {
-		providers.HandleError(r.Context(), w, fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/handlers.GetHeadFallback", err2))
+		providers.HandleError(r.Context(), w, err2)
 		return
 	}
 	if !hasResponse {
@@ -200,7 +200,7 @@ func serveGetHeadFallback(w http.ResponseWriter, r *http.Request) {
 	}
 	writer := router.TrackEncoding(w)
 	if err2 := providers.ResponseEncoder(r.Context(), writer, r, response); err2 != nil {
-		providers.HandleError(r.Context(), writer.ErrorWriter(), fmt.Errorf("%s: %w", "encoding response for github.com/generikvault/route/internal/fixture/handlers.GetHeadFallback", err2))
+		providers.HandleError(r.Context(), writer.ErrorWriter(), err2)
 	}
 }
 func serveGetIt(w http.ResponseWriter, r *http.Request) {
@@ -212,7 +212,7 @@ func serveGetIt(w http.ResponseWriter, r *http.Request) {
 		handlers.GetIt(hello)
 		return nil
 	}(); err != nil {
-		providers.HandleError(r.Context(), w, fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/handlers.GetIt", err))
+		providers.HandleError(r.Context(), w, err)
 		return
 	}
 }
@@ -227,7 +227,7 @@ func serveGetSpecial(w http.ResponseWriter, r *http.Request) {
 		response = handlers.GetSpecial(id, featured)
 		return nil
 	}(); err != nil {
-		providers.HandleError(r.Context(), w, fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/handlers.GetSpecial", err))
+		providers.HandleError(r.Context(), w, err)
 		return
 	}
 	if r.Method == http.MethodHead {
@@ -235,7 +235,7 @@ func serveGetSpecial(w http.ResponseWriter, r *http.Request) {
 	}
 	writer := router.TrackEncoding(w)
 	if err := providers.ResponseEncoder(r.Context(), writer, r, response); err != nil {
-		providers.HandleError(r.Context(), writer.ErrorWriter(), fmt.Errorf("%s: %w", "encoding response for github.com/generikvault/route/internal/fixture/handlers.GetSpecial", err))
+		providers.HandleError(r.Context(), writer.ErrorWriter(), err)
 	}
 }
 func serveGetValue(w http.ResponseWriter, r *http.Request) {
@@ -248,7 +248,7 @@ func serveGetValue(w http.ResponseWriter, r *http.Request) {
 		response = handlers.GetValue(id)
 		return nil
 	}(); err != nil {
-		providers.HandleError(r.Context(), w, fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/handlers.GetValue", err))
+		providers.HandleError(r.Context(), w, err)
 		return
 	}
 	if r.Method == http.MethodHead {
@@ -256,7 +256,7 @@ func serveGetValue(w http.ResponseWriter, r *http.Request) {
 	}
 	writer := router.TrackEncoding(w)
 	if err := providers.ResponseEncoder(r.Context(), writer, r, response); err != nil {
-		providers.HandleError(r.Context(), writer.ErrorWriter(), fmt.Errorf("%s: %w", "encoding response for github.com/generikvault/route/internal/fixture/handlers.GetValue", err))
+		providers.HandleError(r.Context(), writer.ErrorWriter(), err)
 	}
 }
 func serveHeadStatus(w http.ResponseWriter, r *http.Request) {
@@ -265,7 +265,7 @@ func serveHeadStatus(w http.ResponseWriter, r *http.Request) {
 		handlers.HeadStatus(status, r)
 		return nil
 	}(); err != nil {
-		providers.HandleError(r.Context(), w, fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/handlers.HeadStatus", err))
+		providers.HandleError(r.Context(), w, err)
 		return
 	}
 }
@@ -291,21 +291,21 @@ func servePATCHWork(w http.ResponseWriter, r *http.Request) {
 			})
 			if err3 != nil {
 				if scopeErr != nil && !errors.Is(err3, scopeErr) {
-					return errors.Join(scopeErr, fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/providers.MonitorStore", err3))
+					return errors.Join(scopeErr, err3)
 				}
-				return fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/providers.MonitorStore", err3)
+				return err3
 			}
 			return scopeErr
 		})
 		if err4 != nil {
 			if scopeErr2 != nil && !errors.Is(err4, scopeErr2) {
-				return errors.Join(scopeErr2, fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/providers.MonitorProbe", err4))
+				return errors.Join(scopeErr2, err4)
 			}
-			return fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/providers.MonitorProbe", err4)
+			return err4
 		}
 		return scopeErr2
 	}(); err5 != nil {
-		providers.HandleError(r.Context(), w, fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/handlers.PATCHWork", err5))
+		providers.HandleError(r.Context(), w, err5)
 		return
 	}
 	if !hasResponse {
@@ -313,7 +313,7 @@ func servePATCHWork(w http.ResponseWriter, r *http.Request) {
 	}
 	writer := router.TrackEncoding(w)
 	if err5 := providers.ResponseEncoder(r.Context(), writer, r, response); err5 != nil {
-		providers.HandleError(r.Context(), writer.ErrorWriter(), fmt.Errorf("%s: %w", "encoding response for github.com/generikvault/route/internal/fixture/handlers.PATCHWork", err5))
+		providers.HandleError(r.Context(), writer.ErrorWriter(), err5)
 	}
 }
 func servePostBody(w http.ResponseWriter, r *http.Request) {
@@ -326,18 +326,18 @@ func servePostBody(w http.ResponseWriter, r *http.Request) {
 			Nested *model2.Detail[int]
 		}](r)
 		if err != nil {
-			return fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/providers.BodyByName", err)
+			return err
 		}
 		var err2 error
 		response, err2 = handlers.PostBody(body)
 		return err2
 	}(); err3 != nil {
-		providers.HandleError(r.Context(), w, fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/handlers.PostBody", err3))
+		providers.HandleError(r.Context(), w, err3)
 		return
 	}
 	writer := router.TrackEncoding(w)
 	if err3 := providers.ResponseEncoder(r.Context(), writer, r, response); err3 != nil {
-		providers.HandleError(r.Context(), writer.ErrorWriter(), fmt.Errorf("%s: %w", "encoding response for github.com/generikvault/route/internal/fixture/handlers.PostBody", err3))
+		providers.HandleError(r.Context(), writer.ErrorWriter(), err3)
 	}
 }
 func servePostMonitor(w http.ResponseWriter, r *http.Request) {
@@ -345,32 +345,32 @@ func servePostMonitor(w http.ResponseWriter, r *http.Request) {
 	if err3 := func() error {
 		module, err := providers.IntID(router.PathValue(r, 0))
 		if err != nil {
-			return fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/providers.IntID", err)
+			return err
 		}
 		monitor, err2 := providers.IntID(router.PathValue(r, 1))
 		if err2 != nil {
-			return fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/providers.IntID", err2)
+			return err2
 		}
 		response = handlers.PostMonitor(module, monitor)
 		return nil
 	}(); err3 != nil {
-		providers.HandleError(r.Context(), w, fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/handlers.PostMonitor", err3))
+		providers.HandleError(r.Context(), w, err3)
 		return
 	}
 	writer := router.TrackEncoding(w)
 	if err3 := providers.ResponseEncoder(r.Context(), writer, r, response); err3 != nil {
-		providers.HandleError(r.Context(), writer.ErrorWriter(), fmt.Errorf("%s: %w", "encoding response for github.com/generikvault/route/internal/fixture/handlers.PostMonitor", err3))
+		providers.HandleError(r.Context(), writer.ErrorWriter(), err3)
 	}
 }
 func servePostNews(w http.ResponseWriter, r *http.Request) {
 	if err2 := func() error {
 		newsID, err := providers.Int(router.PathValue(r, 0))
 		if err != nil {
-			return fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/providers.Int", err)
+			return err
 		}
 		return handlers.PostNews(r.Context(), newsID)
 	}(); err2 != nil {
-		providers.HandleError(r.Context(), w, fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/handlers.PostNews", err2))
+		providers.HandleError(r.Context(), w, err2)
 		return
 	}
 }
@@ -379,17 +379,17 @@ func servePutBody(w http.ResponseWriter, r *http.Request) {
 	if err2 := func() error {
 		body, err := providers2.BodyByName(r)
 		if err != nil {
-			return fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/providers/specific.BodyByName", err)
+			return err
 		}
 		response = handlers.PutBody(body)
 		return nil
 	}(); err2 != nil {
-		providers.HandleError(r.Context(), w, fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/handlers.PutBody", err2))
+		providers.HandleError(r.Context(), w, err2)
 		return
 	}
 	writer := router.TrackEncoding(w)
 	if err2 := providers.ResponseEncoder(r.Context(), writer, r, response); err2 != nil {
-		providers.HandleError(r.Context(), writer.ErrorWriter(), fmt.Errorf("%s: %w", "encoding response for github.com/generikvault/route/internal/fixture/handlers.PutBody", err2))
+		providers.HandleError(r.Context(), writer.ErrorWriter(), err2)
 	}
 }
 func serveDeleteResource(w http.ResponseWriter, r *http.Request) {
@@ -399,7 +399,7 @@ func serveDeleteResource(w http.ResponseWriter, r *http.Request) {
 		svc.DeleteResource(remove, r)
 		return nil
 	}(); err != nil {
-		providers.HandleError(r.Context(), w, fmt.Errorf("%s: %w", "(*github.com/generikvault/route/internal/fixture/handlers/deep/receiver.Service).DeleteResource", err))
+		providers.HandleError(r.Context(), w, err)
 		return
 	}
 }

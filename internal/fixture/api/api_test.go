@@ -1,11 +1,11 @@
 package generated_test
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -28,6 +28,7 @@ func TestGeneratedRoutes(t *testing.T) {
 		status                             int
 		newsID                             int
 		events                             []string
+		parseInput                         string
 	}{
 		{name: "named path", method: "POST", path: "/news-id/42", status: 200, newsID: 42},
 		{name: "GoDoc path", method: "POST", path: "/module/12/monitor/34", status: 200, response: `"12/34"`, events: []string{"encode"}},
@@ -42,8 +43,8 @@ func TestGeneratedRoutes(t *testing.T) {
 		{name: "concrete before generic and type only", method: "PUT", path: "/", body: "12", response: "12", status: 200, events: []string{"concrete body", "encode"}},
 		{name: "typed query", method: "GET", path: "/filters?user-id=17&on=true&label=a&label=b", response: `"17:true:[a b]:true"`, status: 200, events: []string{"encode"}},
 		{name: "query missing values", method: "GET", path: "/filters?user-id=1", response: `"1:false:[]:true"`, status: 200, events: []string{"encode"}},
-		{name: "getter conversion", method: "POST", path: "/news-id/oops", status: 422, events: []string{"error"}},
-		{name: "query conversion", method: "GET", path: "/filters?user-id=x", status: 422, events: []string{"error"}},
+		{name: "getter conversion", method: "POST", path: "/news-id/oops", status: 422, events: []string{"error"}, parseInput: "oops"},
+		{name: "query conversion", method: "GET", path: "/filters?user-id=x", status: 422, events: []string{"error"}, parseInput: "x"},
 		{name: "query required", method: "GET", path: "/filters", status: 422, events: []string{"error"}},
 		{name: "query repeated scalar", method: "GET", path: "/filters?user-id=1&on=true&on=false", status: 422, events: []string{"error"}},
 		{name: "receiver", method: "DELETE", path: "/remove", status: 200, events: []string{"service", "receiver"}},
@@ -58,6 +59,11 @@ func TestGeneratedRoutes(t *testing.T) {
 			}
 			if tt.status != 422 && strings.TrimSpace(response.Body.String()) != tt.response {
 				t.Fatalf("body %q, want %q", response.Body.String(), tt.response)
+			}
+			if tt.parseInput != "" {
+				if err, ok := trace.Error.(*strconv.NumError); !ok || err.Num != tt.parseInput {
+					t.Errorf("error = %T %v, want original parse error for %q", trace.Error, trace.Error, tt.parseInput)
+				}
 			}
 			if !slices.Equal(trace.Events, tt.events) {
 				t.Fatalf("events %v, want %v", trace.Events, tt.events)
@@ -94,9 +100,18 @@ func TestCallbackScopes(t *testing.T) {
 			} else if response.Code != 422 {
 				t.Fatalf("status %d, body %q", response.Code, response.Body)
 			}
-			for _, wanted := range tt.errors {
-				if !errors.Is(trace.Error, wanted) {
-					t.Errorf("%v should wrap %v", trace.Error, wanted)
+			switch len(tt.errors) {
+			case 0:
+				if trace.Error != nil {
+					t.Errorf("unexpected error %v", trace.Error)
+				}
+			case 1:
+				if trace.Error != tt.errors[0] {
+					t.Errorf("error = %v, want original error %v", trace.Error, tt.errors[0])
+				}
+			default:
+				if joined, ok := trace.Error.(interface{ Unwrap() []error }); !ok || !slices.Equal(joined.Unwrap(), tt.errors) {
+					t.Errorf("error = %v, want join of %v", trace.Error, tt.errors)
 				}
 			}
 			if !slices.Equal(trace.Events, tt.events) {
@@ -121,7 +136,7 @@ func TestEncoderErrors(t *testing.T) {
 			if response.Code != tt.status || (tt.body != "" && response.Body.String() != tt.body) {
 				t.Fatalf("status %d, body %q", response.Code, response.Body)
 			}
-			if !errors.Is(trace.Error, model.ErrEncode) || !slices.Equal(trace.Events, []string{"encode", "error"}) {
+			if trace.Error != model.ErrEncode || !slices.Equal(trace.Events, []string{"encode", "error"}) {
 				t.Fatalf("error %v, events %v", trace.Error, trace.Events)
 			}
 		})

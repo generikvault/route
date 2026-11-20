@@ -55,8 +55,9 @@
 //
 //	func HandleError(context.Context, http.ResponseWriter, error)
 //
-// It receives binding, handler, and encoding errors with their identities
-// preserved through wrapping. The default response is HTTP 500. After an
+// It receives binding, handler, and encoding errors directly. If a provider
+// and its callback return separate errors, the adapter joins them.
+// The default response is HTTP 500 with the error's message. After an
 // encoder commits headers or writes body bytes, the error handler still
 // receives the error and its writes are discarded. Encoders can use
 // http.ResponseController for optional writer operations.

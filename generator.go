@@ -101,10 +101,8 @@ func OpenAPI() GenerateOption {
 
 // Generate writes the routing factory into the invoking Go package.
 //
-// Put a direct go run directive with one Go source file in the handwritten
-// Go file whose name matches the destination directory. That file's package
-// declaration determines the generated package name. Quoted paths may contain
-// spaces.
+// The active handwritten Go files determine the generated package name.
+// The nearest enclosing go.mod determines the module root.
 //
 // The globs for [Bindings] and [Handlers] are relative to the module root.
 // They accept an optional ./ prefix and ** as a complete path component
@@ -142,7 +140,8 @@ func Generate(options ...GenerateOption) error {
 		if !bytes.HasPrefix(content, []byte(header+"\n")) && !bytes.HasPrefix(content, []byte(header+"\r\n")) {
 			return fmt.Errorf("%s: refusing to replace a file without the %s generated header", output, generatorName)
 		}
-		overlay[output] = []byte("package " + env.Package + "\n")
+		// Exclude stale generated code under every build configuration.
+		overlay[output] = []byte("//go:build ignore && !ignore\n\npackage ignored\n")
 	} else if !os.IsNotExist(err) {
 		return err
 	}
@@ -161,7 +160,7 @@ func Generate(options ...GenerateOption) error {
 	}
 	var specification []byte
 	if cfg.openAPI {
-		name := env.Package
+		name := destination.Name
 		if destination.Module != nil {
 			name = destination.Module.Path
 		}
@@ -178,7 +177,7 @@ func Generate(options ...GenerateOption) error {
 			return err
 		}
 	}
-	file := generate.NewFile(env.Package, destination.PkgPath)
+	file := generate.NewFile(destination.Name, destination.PkgPath)
 	if err := file.ReserveDeclarations(destination.GoFiles, output); err != nil {
 		return err
 	}

@@ -16,8 +16,6 @@ import (
 
 func TestGenerateOrdinaryGoPackage(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("GOFILE", "output.go")
-	t.Setenv("GOLINE", "3")
 	t.Setenv("GOWORK", "off")
 	for name, content := range map[string]string{
 		"go.mod":                     "module example.com/ordinary\n\ngo 1.23\n",
@@ -27,7 +25,7 @@ func TestGenerateOrdinaryGoPackage(t *testing.T) {
 import alias "example.com/ordinary/source"
 func main() { _ = alias.Add(1, 2) }
 `,
-		"output/output.go": "package result\n\n//go:generate go run \"../testdata/command space/main.go\"\n\nvar value = Sum()\n",
+		"output/entry.go": "package result\n\nvar value = Sum()\n",
 	} {
 		path := filepath.Join(root, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
@@ -41,7 +39,7 @@ func main() { _ = alias.Add(1, 2) }
 	if err != nil {
 		t.Fatal(err)
 	}
-	if env.Package != "result" || env.Root != root || env.Main != filepath.Join(root, "testdata", "command space", "main.go") {
+	if env.Root != root || env.Dir != filepath.Join(root, "output") {
 		t.Fatalf("unexpected environment %+v", env)
 	}
 	expected := []string{filepath.Join(root, "source"), filepath.Join(root, "source", "deep", "level")}
@@ -56,7 +54,8 @@ func main() { _ = alias.Add(1, 2) }
 			t.Fatalf("expand %q unexpectedly succeeded", pattern)
 		}
 	}
-	pkgs, err := env.Load(nil, packages.LoadSyntax, env.Main)
+	command := filepath.Join(root, "testdata", "command space", "main.go")
+	pkgs, err := env.Load(nil, packages.LoadSyntax, command)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +78,7 @@ func main() { _ = alias.Add(1, 2) }
 	if err != nil {
 		t.Fatal(err)
 	}
-	file := NewFile(env.Package, destination.PkgPath)
+	file := NewFile(destination.Name, destination.PkgPath)
 	output := filepath.Join(env.Dir, "sum_generated.go")
 	if err := file.ReserveDeclarations(destination.GoFiles, output); err != nil {
 		t.Fatal(err)
