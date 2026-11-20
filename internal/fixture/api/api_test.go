@@ -48,6 +48,7 @@ func TestGeneratedRoutes(t *testing.T) {
 		{name: "query required", method: "GET", path: "/filters", status: 422, events: []string{"error"}},
 		{name: "query repeated scalar", method: "GET", path: "/filters?user-id=1&on=true&on=false", status: 422, events: []string{"error"}},
 		{name: "receiver", method: "DELETE", path: "/remove", status: 200, events: []string{"service", "receiver"}},
+		{name: "GET with scoped provider", method: "GET", path: "/fallback", status: 200, response: "42", events: []string{"open probe", "handler", "close probe", "encode"}},
 		{name: "HEAD fallback", method: "HEAD", path: "/fallback", status: 200, events: []string{"open probe", "close probe"}},
 		{name: "explicit HEAD", method: "HEAD", path: "/status", status: 200, events: []string{"explicit head"}},
 		{name: "no method negotiation", method: "PUT", path: "/hello", status: 404, response: "not found"},
@@ -75,44 +76,30 @@ func TestGeneratedRoutes(t *testing.T) {
 func TestCallbackScopes(t *testing.T) {
 	handler := generated.Handler()
 	for _, tt := range []struct {
-		fail   string
-		errors []error
-		events []string
+		fail    string
+		wantErr error
+		body    string
+		events  []string
 	}{
-		{events: []string{"open probe", "open store", "handler", "close store", "close probe", "encode"}},
-		{fail: "getter", errors: []error{model.ErrGetter}, events: []string{"open probe", "error"}},
-		{fail: "handler", errors: []error{model.ErrHandler}, events: []string{"open probe", "open store", "handler", "close store", "close probe", "error"}},
-		{fail: "close", errors: []error{model.ErrClose}, events: []string{"open probe", "open store", "handler", "close store", "close probe", "error"}},
-		{fail: "both", errors: []error{model.ErrHandler, model.ErrClose}, events: []string{"open probe", "open store", "handler", "close store", "close probe", "error"}},
-		{fail: "swallow", errors: []error{model.ErrHandler}, events: []string{"open probe", "open store", "handler", "close store", "close probe", "error"}},
-		{fail: "skip", events: []string{"open probe", "close probe"}},
+		{body: "42\n", events: []string{"open probe", "open store", "handler", "close store", "close probe", "encode"}},
+		{fail: "getter", wantErr: model.ErrGetter, events: []string{"open probe", "error"}},
+		{fail: "handler", wantErr: model.ErrHandler, events: []string{"open probe", "open store", "handler", "close store", "close probe", "error"}},
+		{fail: "close", wantErr: model.ErrClose, events: []string{"open probe", "open store", "handler", "close store", "close probe", "error"}},
+		{fail: "both", wantErr: model.ErrClose, events: []string{"open probe", "open store", "handler", "close store", "close probe", "error"}},
+		{fail: "swallow", body: "0\n", events: []string{"open probe", "open store", "handler", "close store", "close probe", "encode"}},
+		{fail: "skip", body: "0\n", events: []string{"open probe", "close probe", "encode"}},
 	} {
 		t.Run(tt.fail, func(t *testing.T) {
 			response, trace := serve(handler, "PATCH", "/work", "", tt.fail)
-			if len(tt.errors) == 0 {
-				expected := "42\n"
-				if tt.fail == "skip" {
-					expected = ""
-				}
-				if response.Code != 200 || response.Body.String() != expected {
+			if tt.wantErr == nil {
+				if response.Code != 200 || response.Body.String() != tt.body {
 					t.Fatalf("status %d, body %q", response.Code, response.Body)
 				}
 			} else if response.Code != 422 {
 				t.Fatalf("status %d, body %q", response.Code, response.Body)
 			}
-			switch len(tt.errors) {
-			case 0:
-				if trace.Error != nil {
-					t.Errorf("unexpected error %v", trace.Error)
-				}
-			case 1:
-				if trace.Error != tt.errors[0] {
-					t.Errorf("error = %v, want original error %v", trace.Error, tt.errors[0])
-				}
-			default:
-				if joined, ok := trace.Error.(interface{ Unwrap() []error }); !ok || !slices.Equal(joined.Unwrap(), tt.errors) {
-					t.Errorf("error = %v, want join of %v", trace.Error, tt.errors)
-				}
+			if trace.Error != tt.wantErr {
+				t.Errorf("error = %v, want %v", trace.Error, tt.wantErr)
 			}
 			if !slices.Equal(trace.Events, tt.events) {
 				t.Fatalf("events %v, want %v", trace.Events, tt.events)
@@ -121,25 +108,13 @@ func TestCallbackScopes(t *testing.T) {
 	}
 }
 
-func TestEncoderErrors(t *testing.T) {
-	handler := generated.Handler()
-	for _, tt := range []struct {
-		fail   string
-		status int
-		body   string
-	}{
-		{fail: "encode", status: 422},
-		{fail: "partial", status: 200, body: "partial"},
-	} {
-		t.Run(tt.fail, func(t *testing.T) {
-			response, trace := serve(handler, "GET", "/id/value", "", tt.fail)
-			if response.Code != tt.status || (tt.body != "" && response.Body.String() != tt.body) {
-				t.Fatalf("status %d, body %q", response.Code, response.Body)
-			}
-			if trace.Error != model.ErrEncode || !slices.Equal(trace.Events, []string{"encode", "error"}) {
-				t.Fatalf("error %v, events %v", trace.Error, trace.Events)
-			}
-		})
+func TestEncoderHandlesSerializationError(t *testing.T) {
+	response, trace := serve(generated.Handler(), "GET", "/id/value", "", "encode")
+	if response.Code != http.StatusInternalServerError || response.Body.String() != "encoding failed\n" {
+		t.Fatalf("status %d, body %q", response.Code, response.Body)
+	}
+	if trace.Error != nil || !slices.Equal(trace.Events, []string{"encode"}) {
+		t.Fatalf("error %v, events %v", trace.Error, trace.Events)
 	}
 }
 

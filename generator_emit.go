@@ -12,8 +12,8 @@ import (
 
 func emitRoutes(file *generate.File, plan routingPlan) ([]byte, error) {
 	routerType := packageMember(file, routerPackage, "router", "Router")
-	router := ast.NewIdent(file.Name("routes"))
-	factory := []ast.Stmt{define(router, &ast.UnaryExpr{Op: token.AND, X: &ast.CompositeLit{Type: routerType}})}
+	factory := file.NewBlock()
+	router := factory.Define("routes", &ast.UnaryExpr{Op: token.AND, X: &ast.CompositeLit{Type: routerType}})
 	for _, handler := range plan.handlers {
 		name := ast.NewIdent(file.Name("serve" + handler.fn.Name()))
 		adapter, err := emitAdapter(file, plan, handler, name)
@@ -26,14 +26,14 @@ func emitRoutes(file *generate.File, plan routingPlan) ([]byte, error) {
 		for _, segment := range handler.path {
 			path.Elts = append(path.Elts, literal(segment))
 		}
-		factory = append(factory, statement(invoke(member(router, "Register"), literal(handler.method), path,
+		factory.Append(statement(invoke(member(router, "Register"), literal(handler.method), path,
 			ast.NewIdent(strconv.FormatBool(handler.remainder != "")), adapterHandler)))
 	}
-	factory = append(factory, returning(router))
+	factory.Append(returning(router))
 	file.AST.Decls = append([]ast.Decl{&ast.FuncDecl{
 		Name: ast.NewIdent("Handler"),
 		Type: functionType(nil, field(nil, &ast.StarExpr{X: routerType})),
-		Body: block(factory...),
+		Body: factory.AST(),
 	}}, file.AST.Decls...)
 	return file.Format(generatorName)
 }
@@ -41,74 +41,52 @@ func emitRoutes(file *generate.File, plan routingPlan) ([]byte, error) {
 type adapterEmitter struct {
 	file     *generate.File
 	handler  handlerPlan
-	local    func(string) string
 	request  *ast.Ident
 	response *ast.Ident
-	ready    *ast.Ident
 	args     []ast.Expr
 }
 
 func emitAdapter(file *generate.File, plan routingPlan, handler handlerPlan, name *ast.Ident) (*ast.FuncDecl, error) {
-	local := file.LocalNames()
-	w := ast.NewIdent(local("w"))
+	body := file.NewBlock()
+	w := body.Name("w")
 	e := adapterEmitter{
 		file: file, handler: handler,
-		local:   local,
-		request: ast.NewIdent(local("r")),
+		request: body.Name("r"),
 		args:    make([]ast.Expr, len(handler.arguments)),
 	}
-	var body []ast.Stmt
 	if handler.result != nil {
 		resultType, err := file.Type(handler.result)
 		if err != nil {
 			return nil, err
 		}
-		e.response = ast.NewIdent(local("response"))
-		body = append(body, variable(e.response, resultType))
-		for _, arg := range handler.arguments {
-			if arg.getter.callback {
-				e.ready = ast.NewIdent(local("hasResponse"))
-				body = append(body, variable(e.ready, ast.NewIdent("bool")))
-				break
-			}
-		}
+		e.response = body.Var("response", resultType)
 	}
-	work, err := e.bind(0)
-	if err != nil {
+	work := body.Child()
+	if err := e.bind(work, 0); err != nil {
 		return nil, err
 	}
-	run := &ast.FuncLit{Type: functionType(nil, field(nil, ast.NewIdent("error"))), Body: block(work...)}
-	errName := ast.NewIdent(local("err"))
-	report := func(writer ast.Expr) ast.Expr {
-		if plan.handleErr != nil {
-			return invoke(file.Symbol(plan.handleErr), e.context(), writer, errName)
-		}
-		return invoke(packageMember(file, "net/http", "http", "Error"), writer, invoke(member(errName, "Error")),
-			packageMember(file, "net/http", "http", "StatusInternalServerError"))
+	run := &ast.FuncLit{Type: functionType(nil, field(nil, ast.NewIdent("error"))), Body: work.AST()}
+	workFailure := body.Child()
+	workErr := workFailure.Name("err")
+	if plan.handleErr != nil {
+		workFailure.Append(statement(invoke(file.Symbol(plan.handleErr), e.context(), w, workErr)))
+	} else {
+		workFailure.Append(statement(invoke(packageMember(file, "net/http", "http", "Error"), w, invoke(member(workErr, "Error")),
+			packageMember(file, "net/http", "http", "StatusInternalServerError"))))
 	}
-	body = append(body, &ast.IfStmt{
-		Init: define(errName, invoke(run)),
-		Cond: binary(errName, token.NEQ, ast.NewIdent("nil")),
-		Body: block(statement(report(w)), returning()),
+	if e.response != nil {
+		workFailure.Append(returning())
+	}
+	body.Append(&ast.IfStmt{
+		Init: define(workErr, invoke(run)),
+		Cond: binary(workErr, token.NEQ, ast.NewIdent("nil")),
+		Body: workFailure.AST(),
 	})
 	if e.response != nil {
-		if e.ready != nil {
-			body = append(body, &ast.IfStmt{
-				Cond: &ast.UnaryExpr{Op: token.NOT, X: e.ready},
-				Body: block(returning()),
-			})
-		} else if handler.method == "GET" {
-			body = append(body, e.skipHead(returning()))
+		if handler.method == "GET" {
+			body.Append(e.skipHead(returning()))
 		}
-		writer := ast.NewIdent(local("writer"))
-		body = append(body,
-			define(writer, invoke(packageMember(file, routerPackage, "router", "TrackEncoding"), w)),
-			&ast.IfStmt{
-				Init: define(errName, invoke(file.Symbol(plan.encoder), e.context(), writer, e.request, e.response)),
-				Cond: binary(errName, token.NEQ, ast.NewIdent("nil")),
-				Body: block(statement(report(invoke(member(writer, "ErrorWriter"))))),
-			},
-		)
+		body.Append(statement(invoke(file.Symbol(plan.encoder), e.context(), w, e.request, e.response)))
 	}
 	return &ast.FuncDecl{
 		Name: name,
@@ -116,7 +94,7 @@ func emitAdapter(file *generate.File, plan routingPlan, handler handlerPlan, nam
 			field(w, packageMember(file, "net/http", "http", "ResponseWriter")),
 			field(e.request, &ast.StarExpr{X: packageMember(file, "net/http", "http", "Request")}),
 		}, nil),
-		Body: block(body...),
+		Body: body.AST(),
 	}, nil
 }
 
@@ -129,50 +107,41 @@ func (e *adapterEmitter) skipHead(exit ast.Stmt) ast.Stmt {
 	return &ast.IfStmt{Cond: binary(member(e.request, "Method"), token.EQL, method), Body: block(exit)}
 }
 
-func (e *adapterEmitter) bind(index int) ([]ast.Stmt, error) {
-	var body []ast.Stmt
+func (e *adapterEmitter) bind(body *generate.Block, index int) error {
 	for ; index < len(e.handler.arguments); index++ {
 		arg := e.handler.arguments[index]
 		switch arg.kind {
 		case bindContext:
 			e.args[index] = e.context()
-			continue
 		case bindRequest:
 			e.args[index] = e.request
-			continue
-		}
-		value := ast.NewIdent(e.local(arg.name))
-		e.args[index] = value
-		switch arg.kind {
 		case bindQuery:
-			query, err := e.emitQuery(value, arg.query)
+			value, err := e.emitQuery(body, arg.name, arg.query)
 			if err != nil {
-				return nil, err
+				return err
 			}
-			body = append(body, query...)
+			e.args[index] = value
 		case bindGetter:
 			getterCall, err := e.getterCall(arg)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			if arg.getter.callback {
-				nested, err := e.bind(index + 1)
-				if err != nil {
-					return nil, err
-				}
-				scope, err := e.callback(arg, value, getterCall, nested)
-				return append(body, scope...), err
+				return e.callback(body, index, arg, getterCall)
 			}
-			if arg.getter.hasError {
-				failure := ast.NewIdent(e.local("err"))
-				body = append(body, assign(token.DEFINE, []ast.Expr{value, failure}, getterCall),
-					returnIfError(failure))
-			} else {
-				body = append(body, define(value, getterCall))
+			if !arg.getter.hasError {
+				e.args[index] = body.Define(arg.name, getterCall)
+				continue
 			}
+			value := body.Name(arg.name)
+			e.args[index] = value
+			failure := body.Name("err")
+			body.Append(assign(token.DEFINE, []ast.Expr{value, failure}, getterCall),
+				returnIfError(failure))
 		}
 	}
-	return append(body, e.invokeHandler()...), nil
+	e.invokeHandler(body)
+	return nil
 }
 
 func (e *adapterEmitter) getterCall(arg argumentPlan) (*ast.CallExpr, error) {
@@ -201,42 +170,27 @@ func (e *adapterEmitter) getterCall(arg argumentPlan) (*ast.CallExpr, error) {
 	return invoke(function, inputs...), nil
 }
 
-func (e *adapterEmitter) callback(arg argumentPlan, value *ast.Ident, getterCall *ast.CallExpr, nested []ast.Stmt) ([]ast.Stmt, error) {
+func (e *adapterEmitter) callback(body *generate.Block, index int, arg argumentPlan, getterCall *ast.CallExpr) error {
 	typ, err := e.file.Type(arg.typ)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	// Retain a handler error even if the provider discards its callback result.
-	scopeErr := ast.NewIdent(e.local("scopeErr"))
-	callbackErr := ast.NewIdent(e.local("callbackErr"))
-	getterErr := ast.NewIdent(e.local("err"))
-	capture := &ast.DeferStmt{Call: invoke(&ast.FuncLit{
-		Type: functionType(nil, nil),
-		Body: block(assign(token.ASSIGN, []ast.Expr{scopeErr}, callbackErr)),
-	})}
+	callbackBody := body.Child()
+	value := callbackBody.Name(arg.name)
+	e.args[index] = value
+	if err := e.bind(callbackBody, index+1); err != nil {
+		return err
+	}
 	callback := &ast.FuncLit{
-		Type: functionType([]*ast.Field{field(value, typ)}, field(callbackErr, ast.NewIdent("error"))),
-		Body: block(append([]ast.Stmt{capture}, nested...)...),
+		Type: functionType([]*ast.Field{field(value, typ)}, field(nil, ast.NewIdent("error"))),
+		Body: callbackBody.AST(),
 	}
 	getterCall.Args = append(getterCall.Args, callback)
-	bothFailed := binary(binary(scopeErr, token.NEQ, ast.NewIdent("nil")), token.LAND, &ast.UnaryExpr{
-		Op: token.NOT, X: invoke(packageMember(e.file, "errors", "errors", "Is"), getterErr, scopeErr),
-	})
-	return []ast.Stmt{
-		variable(scopeErr, ast.NewIdent("error")),
-		define(getterErr, getterCall),
-		&ast.IfStmt{
-			Cond: binary(getterErr, token.NEQ, ast.NewIdent("nil")),
-			Body: block(
-				&ast.IfStmt{Cond: bothFailed, Body: block(returning(invoke(packageMember(e.file, "errors", "errors", "Join"), scopeErr, getterErr)))},
-				returning(getterErr),
-			),
-		},
-		returning(scopeErr),
-	}, nil
+	body.Append(returning(getterCall))
+	return nil
 }
 
-func (e *adapterEmitter) invokeHandler() []ast.Stmt {
+func (e *adapterEmitter) invokeHandler(body *generate.Block) {
 	var function ast.Expr
 	args := e.args
 	if e.handler.receiver {
@@ -245,104 +199,105 @@ func (e *adapterEmitter) invokeHandler() []ast.Stmt {
 		function = e.file.Symbol(e.handler.fn)
 	}
 	call := invoke(function, args...)
-	var body []ast.Stmt
 	if e.handler.method == "GET" {
-		body = append(body, e.skipHead(returning(ast.NewIdent("nil"))))
+		body.Append(e.skipHead(returning(ast.NewIdent("nil"))))
 	}
 	exit := ast.Expr(ast.NewIdent("nil"))
 	switch {
 	case e.response != nil && e.handler.hasError:
-		errName := ast.NewIdent(e.local("err"))
-		body = append(body, variable(errName, ast.NewIdent("error")), assign(token.ASSIGN, []ast.Expr{e.response, errName}, call))
+		errName := body.Var("handlerErr", ast.NewIdent("error"))
+		body.Append(assign(token.ASSIGN, []ast.Expr{e.response, errName}, call))
 		exit = errName
 	case e.response != nil:
-		body = append(body, assign(token.ASSIGN, []ast.Expr{e.response}, call))
+		body.Append(assign(token.ASSIGN, []ast.Expr{e.response}, call))
 	case e.handler.hasError:
 		exit = call
 	default:
-		body = append(body, statement(call))
+		body.Append(statement(call))
 	}
-	if e.ready != nil {
-		body = append(body, assign(token.ASSIGN, []ast.Expr{e.ready}, ast.NewIdent("true")))
-	}
-	return append(body, returning(exit))
+	body.Append(returning(exit))
 }
 
-func (e *adapterEmitter) emitQuery(value *ast.Ident, query queryPlan) ([]ast.Stmt, error) {
+func (e *adapterEmitter) emitQuery(body *generate.Block, name string, query queryPlan) (*ast.Ident, error) {
 	typ, err := e.file.Type(query.structType)
 	if err != nil {
 		return nil, err
 	}
-	var initial ast.Stmt = variable(value, typ)
+	var value *ast.Ident
 	if query.pointer {
-		initial = define(value, invoke(ast.NewIdent("new"), typ))
+		value = body.Define(name, invoke(ast.NewIdent("new"), typ))
+	} else {
+		value = body.Var(name, typ)
 	}
-	body := []ast.Stmt{initial}
 	if len(query.fields) == 0 {
-		return body, nil
+		return value, nil
 	}
-	values := ast.NewIdent(e.local("query"))
-	body = append(body, define(values, invoke(member(member(e.request, "URL"), "Query"))))
+	values := body.Define("query", invoke(member(member(e.request, "URL"), "Query")))
 	for _, queryField := range query.fields {
-		stmts, err := e.emitQueryField(value, values, queryField)
-		if err != nil {
+		fieldBody := body.Child()
+		if err := e.emitQueryField(fieldBody, value, values, queryField); err != nil {
 			return nil, err
 		}
-		body = append(body, stmts...)
+		body.Append(fieldBody.AST())
 	}
-	return body, nil
+	return value, nil
 }
 
-func (e *adapterEmitter) emitQueryField(value, values *ast.Ident, query queryField) ([]ast.Stmt, error) {
-	raw := ast.NewIdent(e.local("values"))
+func (e *adapterEmitter) emitQueryField(body *generate.Block, value, values *ast.Ident, query queryField) error {
+	raw := body.Define("values", &ast.IndexExpr{X: values, Index: literal(query.key)})
 	count := invoke(ast.NewIdent("len"), raw)
 	slot := member(value, query.field)
-	message := "query field " + query.field
-	body := []ast.Stmt{define(raw, &ast.IndexExpr{X: values, Index: literal(query.key)})}
 	if query.slice {
 		sliceType, err := e.file.Type(query.typ)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		i, text := ast.NewIdent(e.local("i")), ast.NewIdent(e.local("text"))
-		parse, parsed, err := e.parseQueryScalar(text, query)
+		loop := body.Child()
+		i, text := loop.Name("i"), loop.Name("text")
+		parsed, err := e.parseQueryScalar(loop, text, query)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		body = append(body,
+		loop.Append(assign(token.ASSIGN, []ast.Expr{&ast.IndexExpr{X: slot, Index: i}}, parsed))
+		body.Append(
 			assign(token.ASSIGN, []ast.Expr{slot}, invoke(ast.NewIdent("make"), sliceType, count)),
-			&ast.RangeStmt{Key: i, Value: text, Tok: token.DEFINE, X: raw,
-				Body: block(append(parse, assign(token.ASSIGN, []ast.Expr{&ast.IndexExpr{X: slot, Index: i}}, parsed))...)},
+			&ast.RangeStmt{Key: i, Value: text, Tok: token.DEFINE, X: raw, Body: loop.AST()},
 		)
-		return body, nil
+		return nil
 	}
-	parse, parsed, err := e.parseQueryScalar(&ast.IndexExpr{X: raw, Index: integer(0)}, query)
-	if err != nil {
-		return nil, err
+
+	parseBody := body
+	if query.pointer {
+		parseBody = body.Child()
 	}
-	exactlyOne := &ast.IfStmt{
+	message := "query field " + query.field
+	parseBody.Append(&ast.IfStmt{
 		Cond: binary(count, token.NEQ, integer(1)),
 		Body: block(returning(invoke(packageMember(e.file, "fmt", "fmt", "Errorf"), literal("%s: expected 1 value, got %d"), literal(message), count))),
+	})
+	parsed, err := e.parseQueryScalar(parseBody, &ast.IndexExpr{X: raw, Index: integer(0)}, query)
+	if err != nil {
+		return err
 	}
-	stmts := append([]ast.Stmt{exactlyOne}, parse...)
 	if query.pointer {
-		item := ast.NewIdent(e.local("item"))
-		stmts = append(stmts, define(item, parsed), assign(token.ASSIGN, []ast.Expr{slot}, &ast.UnaryExpr{Op: token.AND, X: item}))
-		return append(body, &ast.IfStmt{Cond: binary(count, token.NEQ, integer(0)), Body: block(stmts...)}), nil
+		item := parseBody.Define("item", parsed)
+		parseBody.Append(assign(token.ASSIGN, []ast.Expr{slot}, &ast.UnaryExpr{Op: token.AND, X: item}))
+		body.Append(&ast.IfStmt{Cond: binary(count, token.NEQ, integer(0)), Body: parseBody.AST()})
+	} else {
+		body.Append(assign(token.ASSIGN, []ast.Expr{slot}, parsed))
 	}
-	return append(append(body, stmts...), assign(token.ASSIGN, []ast.Expr{slot}, parsed)), nil
+	return nil
 }
 
-func (e *adapterEmitter) parseQueryScalar(raw ast.Expr, query queryField) ([]ast.Stmt, ast.Expr, error) {
-	var statements []ast.Stmt
+func (e *adapterEmitter) parseQueryScalar(body *generate.Block, raw ast.Expr, query queryField) (ast.Expr, error) {
 	value := raw
 	if query.kind != types.String {
 		parser := "Atoi"
 		if query.kind == types.Bool {
 			parser = "ParseBool"
 		}
-		parsed, errName := ast.NewIdent(e.local("parsed")), ast.NewIdent(e.local("err"))
-		statements = append(statements,
+		parsed, errName := body.Name("parsed"), body.Name("err")
+		body.Append(
 			assign(token.DEFINE, []ast.Expr{parsed, errName}, invoke(packageMember(e.file, "strconv", "strconv", parser), raw)),
 			returnIfError(errName),
 		)
@@ -351,11 +306,11 @@ func (e *adapterEmitter) parseQueryScalar(raw ast.Expr, query queryField) ([]ast
 	if !types.Identical(query.scalar, types.Typ[query.kind]) {
 		typ, err := e.file.Type(query.scalar)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		value = invoke(typ, value)
 	}
-	return statements, value, nil
+	return value, nil
 }
 
 func packageMember(file *generate.File, path, name, symbol string) ast.Expr {
@@ -392,10 +347,6 @@ func block(statements ...ast.Stmt) *ast.BlockStmt {
 
 func statement(expr ast.Expr) ast.Stmt {
 	return &ast.ExprStmt{X: expr}
-}
-
-func variable(name *ast.Ident, typ ast.Expr) ast.Stmt {
-	return &ast.DeclStmt{Decl: &ast.GenDecl{Tok: token.VAR, Specs: []ast.Spec{&ast.ValueSpec{Names: []*ast.Ident{name}, Type: typ}}}}
 }
 
 func define(name *ast.Ident, value ast.Expr) ast.Stmt {

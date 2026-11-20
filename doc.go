@@ -19,10 +19,12 @@
 // argument named body even when it has an anonymous struct type.
 //
 // An error-returning provider can supply the value by invoking a final
-// func(T) error callback synchronously and at most once. Scopes open in
-// handler argument order and unwind in reverse. Encoding starts after the
-// handler produces a response and all providers return successfully, so the
-// response must remain usable after cleanup.
+// func(T) error callback synchronously and at most once. The provider decides
+// how to handle the error returned by the callback. Scopes open in handler
+// argument order and unwind in reverse. Encoding starts after the providers
+// return, so the response must remain usable after cleanup. If a provider
+// returns nil without invoking its callback, a value-returning route encodes
+// the zero value of the handler's result type.
 //
 // # Provider paths
 //
@@ -48,19 +50,21 @@
 // Value-returning handlers require a function in a binding package with this
 // signature.
 //
-//	func ResponseEncoder(context.Context, http.ResponseWriter, *http.Request, any) error
+//	func ResponseEncoder(context.Context, http.ResponseWriter, *http.Request, any)
+//
+// The encoder writes the response and handles its own serialization and write
+// errors. Serializing before writing lets it send an error response if
+// serialization fails.
 //
 // A successful handler without a value produces an empty HTTP 200 response.
 // A binding package can provide a custom error handler with this signature.
 //
 //	func HandleError(context.Context, http.ResponseWriter, error)
 //
-// It receives binding, handler, and encoding errors directly. If a provider
-// and its callback return separate errors, the adapter joins them.
-// The default response is HTTP 500 with the error's message. After an
-// encoder commits headers or writes body bytes, the error handler still
-// receives the error and its writes are discarded. Encoders can use
-// http.ResponseController for optional writer operations.
+// It receives errors returned by bindings and handlers directly.
+// Inside a provider scope, the provider's return value determines whether an
+// error reaches the error handler. The default response is HTTP 500 with the
+// error's message.
 //
 // When HEAD falls back to a GET route, the generated adapter binds arguments
 // and runs provider cleanup. It skips the GET handler and response encoder.

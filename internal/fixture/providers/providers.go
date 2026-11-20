@@ -3,6 +3,7 @@ package providers
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"net/http"
 	"strconv"
 
@@ -80,16 +81,19 @@ func Service(r *http.Request) *receiver.Service {
 	return &receiver.Service{}
 }
 
-func ResponseEncoder(ctx context.Context, w http.ResponseWriter, r *http.Request, value any) error {
+func ResponseEncoder(ctx context.Context, w http.ResponseWriter, r *http.Request, value any) {
 	model.Record(ctx, "encode")
-	switch r.Header.Get("X-Fail") {
-	case "encode":
-		return model.ErrEncode
-	case "partial":
-		_, _ = w.Write([]byte("partial"))
-		return model.ErrEncode
+	if r.Header.Get("X-Fail") == "encode" {
+		value = make(chan int)
 	}
-	return json.NewEncoder(w).Encode(value)
+	response, err := json.Marshal(value)
+	if err != nil {
+		http.Error(w, "encoding failed", http.StatusInternalServerError)
+		return
+	}
+	if _, err := w.Write(append(response, '\n')); err != nil {
+		log.Printf("writing response: %v", err)
+	}
 }
 
 func HandleError(ctx context.Context, w http.ResponseWriter, err error) {

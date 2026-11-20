@@ -85,20 +85,6 @@ func (f *File) Name(preferred string) string {
 	return name
 }
 
-// LocalNames allocates names for one function. Its locals cannot shadow
-// package-level names, including imports selected later during generation.
-func (f *File) LocalNames() func(string) string {
-	used := make(map[string]bool)
-	return func(preferred string) string {
-		name := preferred
-		for i := 2; f.names[name] || used[name]; i++ {
-			name = preferred + strconv.Itoa(i)
-		}
-		used[name], f.locals[name] = true, true
-		return name
-	}
-}
-
 // Import allocates a stable local name for an imported package.
 func (f *File) Import(path, name string) string {
 	if imported, ok := f.imports[path]; ok {

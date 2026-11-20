@@ -105,8 +105,8 @@ func planRoutes(source routingSources, cfg generationConfig) (routingPlan, error
 				if encoder.fn != nil {
 					return plan, fmt.Errorf("duplicate response encoders: %s and %s", encoder, decl)
 				}
-				if !matchesSignature(decl.fn.Type().(*types.Signature), []types.Type{source.context, source.writer, source.request, anyType}, []types.Type{errorType}) {
-					return plan, fmt.Errorf("%s: expected func(context.Context, http.ResponseWriter, *http.Request, any) error", decl)
+				if !matchesSignature(decl.fn.Type().(*types.Signature), []types.Type{source.context, source.writer, source.request, anyType}, nil) {
+					return plan, fmt.Errorf("%s: expected func(context.Context, http.ResponseWriter, *http.Request, any)", decl)
 				}
 				encoder = decl
 			case "HandleError":

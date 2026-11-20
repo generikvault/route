@@ -14,7 +14,6 @@ var (
 	ErrGetter  = errors.New("getter failed")
 	ErrHandler = errors.New("handler failed")
 	ErrClose   = errors.New("close failed")
-	ErrEncode  = errors.New("encoder failed")
 )
 
 type Trace struct {

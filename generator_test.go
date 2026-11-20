@@ -100,7 +100,7 @@ func Int(namedPath string) (int, error) { return strconv.Atoi(namedPath) }
 // Path: files/{tail...}
 func TailByName(tail []string) []string { return tail }
 func Any() any { return 1 }
-func ResponseEncoder(context.Context, http.ResponseWriter, *http.Request, any) error { return nil }
+func ResponseEncoder(context.Context, http.ResponseWriter, *http.Request, any) {}
 `
 	write("provider/providers.go", providers)
 	const endpoint = "package endpoint\nfunc PostNews(newsID int) error { return nil }\n"
@@ -177,6 +177,11 @@ func TestDefaultError(t *testing.T) {
 			name: "missing", path: "endpoint/endpoint.go", original: endpoint,
 			content:     "package endpoint\ntype Other int\nfunc PostNews(newsID Other) {}\n",
 			diagnostics: []string{"no compatible getter", "PostNews", "newsID", "Other", "endpoint.go:"},
+		},
+		{
+			name: "error-returning response encoder", path: "provider/providers.go", original: providers,
+			content:     strings.Replace(providers, "*http.Request, any) {}", "*http.Request, any) error { return nil }", 1),
+			diagnostics: []string{"ResponseEncoder", "expected func(context.Context, http.ResponseWriter, *http.Request, any)\n"},
 		},
 		{
 			name: "non-final remainder placeholder", path: "provider/providers.go", original: providers,
