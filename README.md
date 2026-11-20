@@ -1,6 +1,6 @@
 # route
 
-`route.Generate` builds an HTTP router from Go handler and getter packages.
+`route.Generate` builds an HTTP router from Go handler and binding packages.
 The generated package exposes `Handler() *router.Router` and calls the
 application functions directly.
 
@@ -19,8 +19,8 @@ import (
 
 func main() {
     if err := route.Generate(
-        route.Getter("web/getter"),
-        route.HandlerPackages("./internal/handlers/**"),
+        route.Bindings("web/bindings"),
+        route.Handlers("./internal/handlers/**"),
     ); err != nil {
         log.Fatal(err)
     }
@@ -37,7 +37,7 @@ package generated
 
 Run `go generate ./internal/generated`, then use `generated.Handler()` as
 your application's `http.Handler`. Run generation again after changing
-handler signatures, getter conventions, or generator options. The generator
+handler signatures, provider conventions, or generator options. The generator
 validates the destination package before replacing `route_generated.go`
 and skips the write when the content is unchanged.
 
@@ -45,12 +45,16 @@ The handwritten entry filename matches the destination directory name.
 Its package declaration controls the generated package name. Use a direct
 `go run` directive with one Go source file and a single direct
 `route.Generate` call in that program. Quoted paths can contain spaces.
-Getter and handler globs start at the module root, accept an optional
+Binding and handler globs start at the module root, accept an optional
 `./`, and use `**` as a complete component for zero or more directories.
 Packages follow the active build constraints. Discovery excludes test files,
 vendor trees, nested modules, and the destination package.
 
-## Handler and getter conventions
+## Handler and binding conventions
+
+Binding packages contain value providers alongside response encoders and error
+handlers. Providers supply handler arguments; the other functions have distinct
+roles within the same package.
 
 Exported handlers use an HTTP verb prefix such as `POST`, `Post`, or
 `Get`, followed by a capital letter, digit, underscore, or the end of the
@@ -66,7 +70,7 @@ func PostNews(newsID int) error {
     return nil
 }
 
-// In the getter package
+// In the binding package
 func Int(namedPath string) (int, error) {
     return strconv.Atoi(namedPath)
 }
@@ -75,28 +79,28 @@ func Int(namedPath string) (int, error) {
 `POST /news-id/42` calls `PostNews(42)`. Each path contribution follows the
 order of the handler's arguments.
 
-| Getter convention | Path contribution |
+| Provider convention | Path contribution |
 | --- | --- |
 | `Int(namedPath string)` | The kebab-case argument name followed by a variable segment |
 | `FixedNamedPath() route.Fixed` | The kebab-case argument name, such as `/hello` for `hello route.Fixed` |
-| `GitlabPath(r *http.Request)` | A fixed segment from the getter's base name, here `/gitlab` |
+| `GitlabPath(r *http.Request)` | A fixed segment from the provider's base name, here `/gitlab` |
 | `Monitor(r *http.Request)` | None |
 
 A fixed contribution is one segment. Use multiple marker arguments to compose
 a fixed path. For example, `probeAPI, v1 route.Fixed` with
 `FixedNamedPath` yields `/probe-api/v1`.
 
-A `ByName` suffix restricts a getter to matching argument names. A
+A `ByName` suffix restricts a provider to matching argument names. A
 concrete name-and-type match takes priority over a generic name match,
 followed by a type-only match. The best applicable match must be unique.
-Concrete matching uses Go type identity. A generic getter with one type
+Concrete matching uses Go type identity. A generic provider with one type
 parameter can return that parameter directly. For example,
 `BodyByName[T any](r *http.Request) (T, error)` can supply an argument named
-`body` with an anonymous struct type. Getter inputs can include
+`body` with an anonymous struct type. Provider inputs can include
 `context.Context`, `*http.Request`, and the `namedPath` string.
 
 An optional final callback of type `func(T) error` lets an error-returning
-getter supply a value within a resource scope. Invoke it synchronously
+provider supply a value within a resource scope. Invoke it synchronously
 and at most once. Scopes open in argument order and unwind in reverse.
 Encoding begins only once the handler has produced a response and all scopes
 have returned successfully. Ensure the response remains usable after cleanup,
@@ -104,7 +108,7 @@ especially when it contains a reader or iterator.
 
 Value-returning handlers require
 `ResponseEncoder(context.Context, http.ResponseWriter, *http.Request, any) error`
-in a getter package. Successful handlers without a value produce an empty 200
+in a binding package. Successful handlers without a value produce an empty 200
 response. An optional `HandleError(context.Context, http.ResponseWriter, error)`
 receives execution and encoding errors with their original identities preserved
 through wrapping. The default is HTTP 500. After an encoder commits headers
@@ -125,7 +129,7 @@ inside an encoder.
   values, with an empty slice for an omitted key. Invalid conversions fail
   the binding.
 - `route.ReceiverByHttpPrefix()` enables discovery of exported receiver
-  methods. The same getter rules supply the declared receiver type before
+methods. The same provider rules supply the declared receiver type before
   binding the method's arguments. An unnamed receiver uses the name
   `receiver` for matching.
 - `route.UseMiddleware(web.Auth, web.Log)` wraps each adapter in argument
@@ -139,14 +143,14 @@ Fixed segments match case-insensitively and take precedence over variable
 segments. Path segments are split before decoding, so an encoded slash can
 belong to one value. A miss returns 404. An explicit HEAD route takes
 priority over a GET fallback. For the fallback, the router binds the request
-and runs getter cleanup, then returns without invoking the GET handler or
+and runs provider cleanup, then returns without invoking the GET handler or
 encoding its response.
 
 To migrate from `route.New`, move each registration into an exported
-HTTP-prefixed function and bind its typed arguments through getters. Use
+HTTP-prefixed function and bind its typed arguments through providers. Use
 `QueryByName` for query structs previously bound with `getter.IntoStruct`,
 and install the generated `Handler()` in your HTTP server. The root
-`route.Fixed` marker can be used with a `FixedNamedPath` getter.
+`route.Fixed` marker can be used with a `FixedNamedPath` provider.
 
 Importing the root package brings in generator dependencies. The
 `router` package has no source-analysis dependencies.

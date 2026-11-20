@@ -33,16 +33,17 @@ type generationConfig struct {
 	bindings          map[string]bindingKind
 }
 
-// Getter selects getter packages by module-relative glob.
-func Getter(patterns ...string) GenerateOption {
+// Bindings selects packages containing value providers, response encoders, and
+// error handlers by module-relative glob.
+func Bindings(patterns ...string) GenerateOption {
 	return func(cfg *generationConfig) error {
 		cfg.getters = append(cfg.getters, patterns...)
 		return nil
 	}
 }
 
-// HandlerPackages selects handler packages by module-relative glob.
-func HandlerPackages(patterns ...string) GenerateOption {
+// Handlers selects handler packages by module-relative glob.
+func Handlers(patterns ...string) GenerateOption {
 	return func(cfg *generationConfig) error {
 		cfg.handlers = append(cfg.handlers, patterns...)
 		return nil
@@ -102,7 +103,7 @@ func Generate(options ...GenerateOption) error {
 		}
 	}
 	if len(cfg.handlers) == 0 {
-		return fmt.Errorf("configure at least one handler package with HandlerPackages")
+		return fmt.Errorf("configure at least one handler package with Handlers")
 	}
 	dir, err := os.Getwd()
 	if err != nil {

@@ -133,7 +133,7 @@ func planRoutes(source routingSources, cfg generationConfig) (routingPlan, error
 				return plan, err
 			}
 			if handler.result != nil && plan.encoder == nil {
-				return plan, fmt.Errorf("%s: value-returning handler requires a ResponseEncoder in a getter package", decl)
+				return plan, fmt.Errorf("%s: value-returning handler requires a ResponseEncoder in a binding package", decl)
 			}
 			key := fmt.Sprintf("%s %q %t", method, handler.path, handler.remainder)
 			if existing, ok := paths[key]; ok {

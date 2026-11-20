@@ -47,7 +47,7 @@ import (
 	routing "github.com/generikvault/route"
 )
 func main() {
-	if err := routing.Generate(routing.Getter("provider/**"), routing.HandlerPackages("**", "endpoint/**")); err != nil {
+	if err := routing.Generate(routing.Bindings("provider/**"), routing.Handlers("**", "endpoint/**")); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -147,7 +147,7 @@ func TestDefaultError(t *testing.T) {
 		{
 			name: "middleware closure", path: "cmd/main.go", original: generator,
 			content: strings.Replace(strings.Replace(generator, "\"log\"", "\"log\"; \"net/http\"", 1),
-				"routing.Getter", "routing.UseMiddleware(func(h http.Handler) http.Handler { return h }), routing.Getter", 1),
+				"routing.Bindings", "routing.UseMiddleware(func(h http.Handler) http.Handler { return h }), routing.Bindings", 1),
 			diagnostics: []string{"UseMiddleware", "named package function", "main.go:"},
 		},
 	} {

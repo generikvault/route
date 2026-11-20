@@ -9,8 +9,8 @@ import (
 
 func main() {
 	if err := routing.Generate(
-		routing.Getter("internal/fixture/providers/**"),
-		routing.HandlerPackages("./internal/fixture/handlers/**", "internal/fixture/handlers"),
+		routing.Bindings("internal/fixture/providers/**"),
+		routing.Handlers("./internal/fixture/handlers/**", "internal/fixture/handlers"),
 		routing.ReceiverByHttpPrefix(),
 		routing.RemainingPathByName("tail"),
 		routing.QueryByName("params"),
