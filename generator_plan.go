@@ -33,7 +33,7 @@ const (
 	bindContext
 	bindRequest
 	bindPathValue
-	bindRemainder
+	bindRemainingPath
 	bindQuery
 	bindCallback
 )
@@ -75,7 +75,7 @@ type handlerPlan struct {
 	method     string
 	path       []string
 	pathParams []pathParameter
-	remainder  bool
+	remainder  string
 	receiver   bool
 	arguments  []argumentPlan
 	result     types.Type
@@ -83,10 +83,9 @@ type handlerPlan struct {
 }
 
 type routingPlan struct {
-	handlers   []handlerPlan
-	encoder    *types.Func
-	handleErr  *types.Func
-	middleware []*types.Func
+	handlers  []handlerPlan
+	encoder   *types.Func
+	handleErr *types.Func
 }
 
 var (
@@ -127,7 +126,7 @@ func planRoutes(source routingSources, cfg generationConfig) (routingPlan, error
 	paths := make(map[string]declaration)
 	used := make(map[string]bool)
 	for _, pkg := range source.handlers {
-		for _, decl := range exportedFunctions(pkg, cfg.receivers) {
+		for _, decl := range exportedFunctions(pkg, true) {
 			method := httpMethod(decl.fn.Name())
 			if method == "" {
 				continue
@@ -139,7 +138,7 @@ func planRoutes(source routingSources, cfg generationConfig) (routingPlan, error
 			if handler.result != nil && plan.encoder == nil {
 				return plan, fmt.Errorf("%s: value-returning handler requires a ResponseEncoder in a binding package", decl)
 			}
-			key := fmt.Sprintf("%s %q %t", method, handler.path, handler.remainder)
+			key := fmt.Sprintf("%s %q %t", method, handler.path, handler.remainder != "")
 			if existing, ok := paths[key]; ok {
 				segments := slices.Clone(handler.path)
 				for i, segment := range segments {
@@ -147,8 +146,8 @@ func planRoutes(source routingSources, cfg generationConfig) (routingPlan, error
 						segments[i] = "<value>"
 					}
 				}
-				if handler.remainder {
-					segments = append(segments, "**")
+				if handler.remainder != "" {
+					segments = append(segments, "{"+handler.remainder+"...}")
 				}
 				return plan, fmt.Errorf("duplicate %s /%s: %s and %s", method, strings.Join(segments, "/"), existing, decl)
 			}
@@ -160,7 +159,7 @@ func planRoutes(source routingSources, cfg generationConfig) (routingPlan, error
 		return plan, fmt.Errorf("no exported HTTP-prefixed handlers found in %q", cfg.handlers)
 	}
 	var unused []string
-	for name := range cfg.bindings {
+	for name := range cfg.queryNames {
 		if !used[name] {
 			unused = append(unused, name)
 		}
@@ -272,12 +271,15 @@ func classifyGetter(decl declaration, source routingSources) getterPlan {
 	}
 	for i := 0; i < sig.Params().Len(); i++ {
 		param := sig.Params().At(i)
+		segment := slices.IndexFunc(segments, func(segment providerSegment) bool { return segment.input == i })
 		switch {
 		case types.Identical(param.Type(), source.context):
 			g.inputs = append(g.inputs, bindContext)
 		case types.Identical(param.Type(), source.request):
 			g.inputs = append(g.inputs, bindRequest)
-		case slices.ContainsFunc(segments, func(segment providerSegment) bool { return segment.input == i }):
+		case segment >= 0 && segments[segment].remainder:
+			g.inputs = append(g.inputs, bindRemainingPath)
+		case segment >= 0:
 			g.inputs = append(g.inputs, bindPathValue)
 		case segments == nil && param.Name() == "namedPath" && types.Identical(param.Type(), stringType):
 			if g.path == fixedPath || g.path == variablePath {
@@ -408,9 +410,9 @@ func planHandler(decl declaration, method string, source routingSources, getters
 		case types.Identical(typ, source.request):
 			argument.kind = bindRequest
 		default:
-			kind, configured := cfg.bindings[name]
+			query := cfg.queryNames[name]
 			if handler.receiver && i == 0 {
-				configured = false
+				query = false
 				if name == "" || name == "_" {
 					name = "receiver"
 				}
@@ -420,20 +422,11 @@ func planHandler(decl declaration, method string, source routingSources, getters
 			}
 			argument.name = name
 			var err error
-			switch {
-			case configured && kind == bindRemainder:
-				if !types.Identical(typ, types.NewSlice(stringType)) {
-					return handler, fmt.Errorf("%s: RemainingPathByName(%q) requires []string, got %s", decl, name, typ)
-				}
-				if handler.remainder {
-					return handler, fmt.Errorf("%s: multiple remaining-path arguments", decl)
-				}
-				used[name], handler.remainder, argument.kind = true, true, kind
-			case configured && kind == bindQuery:
-				argument.kind = kind
+			if query {
+				argument.kind = bindQuery
 				argument.query, err = planQuery(typ)
 				used[name] = true
-			default:
+			} else {
 				argument.getter, err = chooseGetter(name, typ, getters)
 				if err == nil {
 					err = handler.addProviderPath(&argument)

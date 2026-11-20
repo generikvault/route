@@ -27,6 +27,13 @@ func String(namedPath string) string {
 	return namedPath
 }
 
+// FilesByName supplies location segments for a file lookup.
+//
+// Path: files/{tail...}
+func FilesByName(tail []string) []string {
+	return tail
+}
+
 func FixedNamedPath() route.Fixed {
 	return route.Fixed{}
 }
@@ -91,18 +98,4 @@ func HandleError(ctx context.Context, w http.ResponseWriter, err error) {
 		trace.Error = err
 	}
 	http.Error(w, err.Error(), http.StatusUnprocessableEntity)
-}
-
-func Inner(h http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		model.Record(r.Context(), "inner")
-		h.ServeHTTP(w, r)
-	})
-}
-
-func Outer(h http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		model.Record(r.Context(), "outer")
-		h.ServeHTTP(w, r)
-	})
 }

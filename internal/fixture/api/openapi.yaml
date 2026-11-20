@@ -23,15 +23,20 @@ paths:
       responses:
         2XX:
           description: Successful response
-  /files/{tail}:
+  /files/{files-tail}:
     get:
       parameters:
-        - name: tail
+        - name: files-tail
           in: path
           required: true
           schema:
             type: string
           x-route-remainder: true
+      responses:
+        2XX:
+          description: Successful response
+  /files/index:
+    get:
       responses:
         2XX:
           description: Successful response

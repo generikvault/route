@@ -17,31 +17,53 @@ import (
 
 func Handler() *router.Router {
 	routes := &router.Router{}
-	routes.Register("GET", []string{"files"}, true, providers.Outer(providers.Inner(http.HandlerFunc(serveGetFiles))))
-	routes.Register("GET", []string{"filters"}, false, providers.Outer(providers.Inner(http.HandlerFunc(serveGetFilters))))
-	routes.Register("GET", []string{"gitlab"}, false, providers.Outer(providers.Inner(http.HandlerFunc(serveGetGitlab))))
-	routes.Register("GET", []string{"fallback"}, false, providers.Outer(providers.Inner(http.HandlerFunc(serveGetHeadFallback))))
-	routes.Register("GET", []string{"hello"}, false, providers.Outer(providers.Inner(http.HandlerFunc(serveGetIt))))
-	routes.Register("GET", []string{"id", "featured"}, false, providers.Outer(providers.Inner(http.HandlerFunc(serveGetSpecial))))
-	routes.Register("GET", []string{"id", ""}, false, providers.Outer(providers.Inner(http.HandlerFunc(serveGetValue))))
-	routes.Register("HEAD", []string{"status"}, false, providers.Outer(providers.Inner(http.HandlerFunc(serveHeadStatus))))
-	routes.Register("PATCH", []string{"work"}, false, providers.Outer(providers.Inner(http.HandlerFunc(servePATCHWork))))
-	routes.Register("POST", []string{}, false, providers.Outer(providers.Inner(http.HandlerFunc(servePostBody))))
-	routes.Register("POST", []string{"module", "", "monitor", ""}, false, providers.Outer(providers.Inner(http.HandlerFunc(servePostMonitor))))
-	routes.Register("POST", []string{"news-id", ""}, false, providers.Outer(providers.Inner(http.HandlerFunc(servePostNews))))
-	routes.Register("PUT", []string{}, false, providers.Outer(providers.Inner(http.HandlerFunc(servePutBody))))
-	routes.Register("DELETE", []string{"remove"}, false, providers.Outer(providers.Inner(http.HandlerFunc(serveDeleteResource))))
+	routes.Register("GET", []string{"files", "index"}, false, http.HandlerFunc(serveGetFileIndex))
+	routes.Register("GET", []string{"files"}, true, http.HandlerFunc(serveGetFiles))
+	routes.Register("GET", []string{"filters"}, false, http.HandlerFunc(serveGetFilters))
+	routes.Register("GET", []string{"gitlab"}, false, http.HandlerFunc(serveGetGitlab))
+	routes.Register("GET", []string{"fallback"}, false, http.HandlerFunc(serveGetHeadFallback))
+	routes.Register("GET", []string{"hello"}, false, http.HandlerFunc(serveGetIt))
+	routes.Register("GET", []string{"id", "featured"}, false, http.HandlerFunc(serveGetSpecial))
+	routes.Register("GET", []string{"id", ""}, false, http.HandlerFunc(serveGetValue))
+	routes.Register("HEAD", []string{"status"}, false, http.HandlerFunc(serveHeadStatus))
+	routes.Register("PATCH", []string{"work"}, false, http.HandlerFunc(servePATCHWork))
+	routes.Register("POST", []string{}, false, http.HandlerFunc(servePostBody))
+	routes.Register("POST", []string{"module", "", "monitor", ""}, false, http.HandlerFunc(servePostMonitor))
+	routes.Register("POST", []string{"news-id", ""}, false, http.HandlerFunc(servePostNews))
+	routes.Register("PUT", []string{}, false, http.HandlerFunc(servePutBody))
+	routes.Register("DELETE", []string{"remove"}, false, http.HandlerFunc(serveDeleteResource))
 	return routes
+}
+func serveGetFileIndex(w http.ResponseWriter, r *http.Request) {
+	var response string
+	if err := func() error {
+		files := providers.FixedNamedPath()
+		index := providers.FixedNamedPath()
+		if r.Method == http.MethodHead {
+			return nil
+		}
+		response = handlers.GetFileIndex(files, index)
+		return nil
+	}(); err != nil {
+		providers.HandleError(r.Context(), w, fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/handlers.GetFileIndex", err))
+		return
+	}
+	if r.Method == http.MethodHead {
+		return
+	}
+	writer := router.TrackEncoding(w)
+	if err := providers.ResponseEncoder(r.Context(), writer, r, response); err != nil {
+		providers.HandleError(r.Context(), writer.ErrorWriter(), fmt.Errorf("%s: %w", "encoding response for github.com/generikvault/route/internal/fixture/handlers.GetFileIndex", err))
+	}
 }
 func serveGetFiles(w http.ResponseWriter, r *http.Request) {
 	var response []string
 	if err := func() error {
-		files := providers.FixedNamedPath()
-		tail := router.RemainingPath(r)
+		files := providers.FilesByName(router.RemainingPath(r))
 		if r.Method == http.MethodHead {
 			return nil
 		}
-		response = handlers.GetFiles(files, tail)
+		response = handlers.GetFiles(files)
 		return nil
 	}(); err != nil {
 		providers.HandleError(r.Context(), w, fmt.Errorf("%s: %w", "github.com/generikvault/route/internal/fixture/handlers.GetFiles", err))

@@ -36,8 +36,12 @@ func GetSpecial(id, featured route.Fixed) string {
 	return "fixed"
 }
 
-func GetFiles(files route.Fixed, tail []string) []string {
-	return tail
+func GetFiles(files []string) []string {
+	return files
+}
+
+func GetFileIndex(files, index route.Fixed) string {
+	return "index"
 }
 
 func PostBody(body struct {

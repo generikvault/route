@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ettle/strcase"
 	"gopkg.in/yaml.v3"
 )
 
@@ -47,14 +46,13 @@ func emitOpenAPI(name string, plan routingPlan) ([]byte, error) {
 	paths := make(map[string]map[string]openAPIOperation)
 	pathNames := make(map[string][]string)
 	for _, handler := range plan.handlers {
-		if err := addOpenAPIRoute(paths, pathNames, handler, handler.remainder); err != nil {
+		if err := addOpenAPIRoute(paths, pathNames, handler, handler.remainder != ""); err != nil {
 			return nil, fmt.Errorf("%s: %w", handler.declaration, err)
 		}
 	}
-	// A trailing-path route also accepts zero extra segments, unless an exact
-	// route takes precedence for the same method and base path.
+	// Document the empty remainder when no operation owns the base path.
 	for _, handler := range plan.handlers {
-		if handler.remainder {
+		if handler.remainder != "" {
 			if err := addOpenAPIRoute(paths, pathNames, handler, false); err != nil {
 				return nil, fmt.Errorf("%s: %w", handler.declaration, err)
 			}
@@ -82,13 +80,8 @@ func addOpenAPIRoute(paths map[string]map[string]openAPIOperation, pathNames map
 	segments := slices.Clone(handler.path)
 	parameters := slices.Clone(handler.pathParams)
 	if withRemainder {
-		for _, arg := range handler.arguments {
-			if arg.kind == bindRemainder {
-				segments = append(segments, "")
-				parameters = append(parameters, pathParameter{name: strcase.ToKebab(arg.name), typ: stringType})
-				break
-			}
-		}
+		segments = append(segments, "")
+		parameters = append(parameters, pathParameter{name: handler.remainder, typ: stringType})
 	}
 	for i, segment := range segments {
 		segments[i] = url.PathEscape(segment)
@@ -125,7 +118,7 @@ func addOpenAPIRoute(paths map[string]map[string]openAPIOperation, pathNames map
 		paths[path] = make(map[string]openAPIOperation)
 	}
 	if _, exists := paths[path][method]; exists {
-		if handler.remainder && !withRemainder {
+		if handler.remainder != "" && !withRemainder {
 			return nil
 		}
 		return fmt.Errorf("overlapping %s routes for OpenAPI path %s", handler.method, path)

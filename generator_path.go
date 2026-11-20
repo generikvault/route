@@ -2,6 +2,7 @@ package route
 
 import (
 	"fmt"
+	"go/token"
 	"go/types"
 	"slices"
 	"strings"
@@ -11,8 +12,9 @@ import (
 )
 
 type providerSegment struct {
-	literal string
-	input   int
+	literal   string
+	input     int
+	remainder bool
 }
 
 type pathParameter struct {
@@ -31,24 +33,36 @@ func providerPath(doc string, params *types.Tuple) ([]providerSegment, error) {
 		if segments != nil {
 			return nil, fmt.Errorf("multiple GoDoc Path directives")
 		}
-		for _, part := range strings.Split(strings.TrimPrefix(strings.TrimSpace(value), "/"), "/") {
+		parts := strings.Split(strings.TrimPrefix(strings.TrimSpace(value), "/"), "/")
+		for index, part := range parts {
 			if part == "" || strings.ContainsFunc(part, unicode.IsSpace) {
 				return nil, fmt.Errorf("invalid segment %q in GoDoc Path", part)
 			}
 			segment := providerSegment{literal: part, input: -1}
 			if part != "{argname}" && strings.ContainsAny(part, "{}") {
 				name := strings.TrimSuffix(strings.TrimPrefix(part, "{"), "}")
-				if name == "" || name == "_" || part != "{"+name+"}" || strings.ContainsAny(name, "{}") {
+				if part != "{"+name+"}" {
 					return nil, fmt.Errorf("invalid placeholder %q in GoDoc Path", part)
 				}
+				name, segment.remainder = strings.CutSuffix(name, "...")
+				if !token.IsIdentifier(name) || name == "_" {
+					return nil, fmt.Errorf("invalid placeholder %q in GoDoc Path", part)
+				}
+				var expected types.Type = stringType
+				if segment.remainder {
+					if index != len(parts)-1 {
+						return nil, fmt.Errorf("GoDoc Path remainder %q must be the final segment", part)
+					}
+					expected = types.NewSlice(stringType)
+				}
 				for i := 0; i < params.Len(); i++ {
-					if param := params.At(i); param.Name() == name && types.Identical(param.Type(), stringType) {
+					if param := params.At(i); param.Name() == name && types.Identical(param.Type(), expected) {
 						segment.input = i
 						break
 					}
 				}
 				if segment.input < 0 {
-					return nil, fmt.Errorf("GoDoc Path placeholder %q requires a string parameter named %s", part, name)
+					return nil, fmt.Errorf("GoDoc Path placeholder %q requires a %s parameter named %s", part, expected, name)
 				}
 				if used[segment.input] {
 					return nil, fmt.Errorf("duplicate GoDoc Path placeholder %q", part)
@@ -77,7 +91,7 @@ func (handler *handlerPlan) addProviderPath(arg *argumentPlan) error {
 			}
 		}
 	}
-	if handler.remainder {
+	if handler.remainder != "" {
 		return fmt.Errorf("cannot add a path segment after the remaining path")
 	}
 	argumentName := strcase.ToKebab(arg.name)
@@ -93,6 +107,11 @@ func (handler *handlerPlan) addProviderPath(arg *argumentPlan) error {
 			handler.path = append(handler.path, strings.ToLower(literal))
 			continue
 		}
+		if segment.remainder {
+			input := getter.fn.Type().(*types.Signature).Params().At(segment.input)
+			handler.remainder = argumentName + "-" + strcase.ToKebab(input.Name())
+			continue
+		}
 		if arg.variables == nil {
 			arg.variables = make(map[int]int)
 		}
@@ -106,7 +125,7 @@ func (handler *handlerPlan) addProviderPath(arg *argumentPlan) error {
 		handler.pathParams = append(handler.pathParams, parameter)
 		handler.path = append(handler.path, "")
 	}
-	if len(arg.variables) == 1 {
+	if len(arg.variables) == 1 && handler.remainder == "" {
 		handler.pathParams[len(handler.pathParams)-1].typ = arg.typ
 	}
 	return nil

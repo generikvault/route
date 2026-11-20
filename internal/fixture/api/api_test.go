@@ -35,8 +35,9 @@ func TestGeneratedRoutes(t *testing.T) {
 		{name: "getter path", method: "GET", path: "/gitlab", response: `"event"`, status: 200, events: []string{"encode"}},
 		{name: "escaped slash", method: "GET", path: "/id/a%2Fb", response: `"a/b"`, status: 200, events: []string{"encode"}},
 		{name: "fixed precedence", method: "GET", path: "/id/FEATURED", response: `"fixed"`, status: 200, events: []string{"encode"}},
-		{name: "remainder", method: "GET", path: "/files/a%2Fb/c", response: `["a/b","c"]`, status: 200, events: []string{"encode"}},
-		{name: "empty remainder", method: "GET", path: "/files", response: "null", status: 200, events: []string{"encode"}},
+		{name: "file path remainder", method: "GET", path: "/files/a%2Fb/c", response: `["a/b","c"]`, status: 200, events: []string{"encode"}},
+		{name: "empty file path remainder", method: "GET", path: "/files", response: "null", status: 200, events: []string{"encode"}},
+		{name: "fixed before remainder", method: "GET", path: "/files/INDEX", response: `"index"`, status: 200, events: []string{"encode"}},
 		{name: "anonymous generic result", method: "POST", path: "/", body: `{"Left":4,"Right":2,"tag":"data","Nested":{"Value":6}}`, response: `{"Total":12}`, status: 200, events: []string{"generic body", "encode"}},
 		{name: "concrete before generic and type only", method: "PUT", path: "/", body: "12", response: "12", status: 200, events: []string{"concrete body", "encode"}},
 		{name: "typed query", method: "GET", path: "/filters?user-id=17&on=true&label=a&label=b", response: `"17:true:[a b]:true"`, status: 200, events: []string{"encode"}},
@@ -58,12 +59,8 @@ func TestGeneratedRoutes(t *testing.T) {
 			if tt.status != 422 && strings.TrimSpace(response.Body.String()) != tt.response {
 				t.Fatalf("body %q, want %q", response.Body.String(), tt.response)
 			}
-			var events []string
-			if tt.status != 404 {
-				events = append([]string{"outer", "inner"}, tt.events...)
-			}
-			if !slices.Equal(trace.Events, events) {
-				t.Fatalf("events %v, want %v", trace.Events, events)
+			if !slices.Equal(trace.Events, tt.events) {
+				t.Fatalf("events %v, want %v", trace.Events, tt.events)
 			}
 		})
 	}
@@ -102,8 +99,8 @@ func TestCallbackScopes(t *testing.T) {
 					t.Errorf("%v should wrap %v", trace.Error, wanted)
 				}
 			}
-			if events := append([]string{"outer", "inner"}, tt.events...); !slices.Equal(trace.Events, events) {
-				t.Fatalf("events %v, want %v", trace.Events, events)
+			if !slices.Equal(trace.Events, tt.events) {
+				t.Fatalf("events %v, want %v", trace.Events, tt.events)
 			}
 		})
 	}
@@ -124,7 +121,7 @@ func TestEncoderErrors(t *testing.T) {
 			if response.Code != tt.status || (tt.body != "" && response.Body.String() != tt.body) {
 				t.Fatalf("status %d, body %q", response.Code, response.Body)
 			}
-			if !errors.Is(trace.Error, model.ErrEncode) || !slices.Equal(trace.Events, []string{"outer", "inner", "encode", "error"}) {
+			if !errors.Is(trace.Error, model.ErrEncode) || !slices.Equal(trace.Events, []string{"encode", "error"}) {
 				t.Fatalf("error %v, events %v", trace.Error, trace.Events)
 			}
 		})

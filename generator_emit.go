@@ -21,16 +21,13 @@ func emitRoutes(file *generate.File, plan routingPlan) ([]byte, error) {
 			return nil, fmt.Errorf("%s: %w", handler.declaration, err)
 		}
 		file.AST.Decls = append(file.AST.Decls, adapter)
-		var wrapped ast.Expr = invoke(packageMember(file, "net/http", "http", "HandlerFunc"), name)
-		for _, middleware := range plan.middleware {
-			wrapped = invoke(file.Symbol(middleware), wrapped)
-		}
+		adapterHandler := invoke(packageMember(file, "net/http", "http", "HandlerFunc"), name)
 		path := &ast.CompositeLit{Type: &ast.ArrayType{Elt: ast.NewIdent("string")}}
 		for _, segment := range handler.path {
 			path.Elts = append(path.Elts, literal(segment))
 		}
 		factory = append(factory, statement(invoke(member(router, "Register"), literal(handler.method), path,
-			ast.NewIdent(strconv.FormatBool(handler.remainder)), wrapped)))
+			ast.NewIdent(strconv.FormatBool(handler.remainder != "")), adapterHandler)))
 	}
 	factory = append(factory, returning(router))
 	file.AST.Decls = append([]ast.Decl{&ast.FuncDecl{
@@ -148,8 +145,6 @@ func (e *adapterEmitter) bind(index int) ([]ast.Stmt, error) {
 		value := ast.NewIdent(e.local(arg.name))
 		e.args[index] = value
 		switch arg.kind {
-		case bindRemainder:
-			body = append(body, define(value, invoke(packageMember(e.file, routerPackage, "router", "RemainingPath"), e.request)))
 		case bindQuery:
 			query, err := e.emitQuery(value, arg.query)
 			if err != nil {
@@ -200,6 +195,8 @@ func (e *adapterEmitter) getterCall(arg argumentPlan) (*ast.CallExpr, error) {
 			inputs = append(inputs, e.request)
 		case bindPathValue:
 			inputs = append(inputs, invoke(packageMember(e.file, routerPackage, "router", "PathValue"), e.request, integer(arg.variables[i])))
+		case bindRemainingPath:
+			inputs = append(inputs, invoke(packageMember(e.file, routerPackage, "router", "RemainingPath"), e.request))
 		}
 	}
 	return invoke(function, inputs...), nil

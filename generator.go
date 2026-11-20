@@ -3,10 +3,8 @@ package route
 import (
 	"bytes"
 	"fmt"
-	"go/ast"
 	"go/token"
 	"go/types"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -28,14 +26,13 @@ type GenerateOption func(*generationConfig) error
 
 type generationConfig struct {
 	getters, handlers []string
-	receivers         bool
-	middleware        int
 	openAPI           bool
-	bindings          map[string]bindingKind
+	queryNames        map[string]bool
 }
 
 // Bindings selects packages containing value providers, response encoders, and
-// error handlers by module-relative glob.
+// error handlers by module-relative glob. See the package documentation for
+// provider signatures and path conventions.
 func Bindings(patterns ...string) GenerateOption {
 	return func(cfg *generationConfig) error {
 		cfg.getters = append(cfg.getters, patterns...)
@@ -43,7 +40,18 @@ func Bindings(patterns ...string) GenerateOption {
 	}
 }
 
-// Handlers selects handler packages by module-relative glob.
+// Handlers selects packages by module-relative glob and discovers exported
+// functions and methods with HTTP verb prefixes.
+//
+// The prefix is an uppercase or title-case HTTP verb such as POST, Post, or
+// Get, followed by an uppercase letter, digit, underscore, or the end of the
+// name. The rest of the name does not affect the path. Providers contribute
+// path segments in argument order.
+//
+// Handlers accept named arguments and may return a single value and an
+// optional final error. A context.Context or *http.Request argument comes
+// from the current request. A method's receiver is bound before its arguments.
+// An unnamed receiver or one named _ uses the name "receiver" for matching.
 func Handlers(patterns ...string) GenerateOption {
 	return func(cfg *generationConfig) error {
 		cfg.handlers = append(cfg.handlers, patterns...)
@@ -51,26 +59,39 @@ func Handlers(patterns ...string) GenerateOption {
 	}
 }
 
-// ReceiverByHttpPrefix also discovers exported receiver methods with HTTP prefixes.
-func ReceiverByHttpPrefix() GenerateOption {
+// QueryByName binds handler arguments of the given name from URL query values.
+// Each argument must be a struct or a pointer to a struct.
+//
+// Non-embedded fields must be exported. They use kebab-case query keys, which
+// a getter struct tag can override. Embedded fields are skipped.
+// Fields can be strings, ints, bools, or defined types with those underlying
+// types. Pointers and slices of those types are also supported.
+//
+// A scalar field requires exactly one value. An omitted pointer field is nil,
+// and an omitted slice field is empty. Slices receive repeated values in query
+// order. Repeated values for a scalar or pointer, and invalid conversions,
+// produce binding errors.
+func QueryByName(name string) GenerateOption {
 	return func(cfg *generationConfig) error {
-		cfg.receivers = true
+		if !token.IsIdentifier(name) || name == "_" {
+			return fmt.Errorf("invalid binding argument %q", name)
+		}
+		if cfg.queryNames[name] {
+			return fmt.Errorf("duplicate binding for argument %q", name)
+		}
+		cfg.queryNames[name] = true
 		return nil
 	}
 }
 
-// RemainingPathByName binds a []string argument of the given name to trailing
-// path segments.
-func RemainingPathByName(name string) GenerateOption {
-	return configureBinding(name, bindRemainder)
-}
-
-// QueryByName binds a struct, or pointer to a struct, from URL query values.
-func QueryByName(name string) GenerateOption {
-	return configureBinding(name, bindQuery)
-}
-
-// OpenAPI also writes openapi.yaml alongside the generated routing factory.
+// OpenAPI writes an OpenAPI 3.1 document named openapi.yaml alongside the
+// generated routing factory. It includes handler GoDoc, path parameters, and
+// parameters from [QueryByName]. Media types and body schemas are unspecified.
+//
+// A trailing path parameter is documented as a string with the
+// x-route-remainder extension. The base path also has an operation for an empty
+// remainder unless that method already has an operation there. Generation
+// reports overlaps when routes require the same method and OpenAPI path template.
 func OpenAPI() GenerateOption {
 	return func(cfg *generationConfig) error {
 		cfg.openAPI = true
@@ -78,31 +99,23 @@ func OpenAPI() GenerateOption {
 	}
 }
 
-func configureBinding(name string, kind bindingKind) GenerateOption {
-	return func(cfg *generationConfig) error {
-		if !token.IsIdentifier(name) || name == "_" {
-			return fmt.Errorf("invalid binding argument %q", name)
-		}
-		if _, exists := cfg.bindings[name]; exists {
-			return fmt.Errorf("duplicate binding for argument %q", name)
-		}
-		cfg.bindings[name] = kind
-		return nil
-	}
-}
-
-// UseMiddleware wraps adapters in the supplied order, with the last function
-// outermost. Pass named, non-generic package functions in a direct option call.
-func UseMiddleware(middleware ...func(http.Handler) http.Handler) GenerateOption {
-	return func(cfg *generationConfig) error {
-		cfg.middleware += len(middleware)
-		return nil
-	}
-}
-
 // Generate writes the routing factory into the invoking Go package.
+//
+// Put a direct go run directive with one Go source file in the handwritten
+// Go file whose name matches the destination directory. That file's package
+// declaration determines the generated package name. Quoted paths may contain
+// spaces.
+//
+// The globs for [Bindings] and [Handlers] are relative to the module root.
+// They accept an optional ./ prefix and ** as a complete path component
+// matching zero or more directories. Discovery follows active build constraints
+// and excludes test files, vendor trees, nested modules, and the destination
+// package.
+//
+// Generate validates the destination package before replacing route_generated.go
+// and skips the write when the content is unchanged.
 func Generate(options ...GenerateOption) error {
-	cfg := generationConfig{bindings: make(map[string]bindingKind)}
+	cfg := generationConfig{queryNames: make(map[string]bool)}
 	for _, option := range options {
 		if option == nil {
 			return fmt.Errorf("nil generation option")
@@ -138,10 +151,6 @@ func Generate(options ...GenerateOption) error {
 	if err != nil {
 		return err
 	}
-	middleware, err := generatorMiddleware(env, destination.PkgPath, cfg.middleware)
-	if err != nil {
-		return err
-	}
 	source, err := loadRoutingSources(env, overlay, cfg, destination.PkgPath)
 	if err != nil {
 		return err
@@ -169,7 +178,6 @@ func Generate(options ...GenerateOption) error {
 			return err
 		}
 	}
-	plan.middleware = middleware
 	file := generate.NewFile(env.Package, destination.PkgPath)
 	if err := file.ReserveDeclarations(destination.GoFiles, output); err != nil {
 		return err
@@ -194,68 +202,6 @@ func Generate(options ...GenerateOption) error {
 	}
 	if cfg.openAPI {
 		return generate.WriteFile(filepath.Join(env.Dir, openAPIFile), specification)
-	}
-	return nil
-}
-
-func generatorMiddleware(env generate.Environment, destination string, count int) ([]*types.Func, error) {
-	pkgs, err := env.Load(nil, packages.LoadSyntax, env.Main)
-	if err != nil {
-		return nil, err
-	}
-	if err := generate.Diagnostics(pkgs...); err != nil {
-		return nil, err
-	}
-	if len(pkgs) != 1 || pkgs[0].Name != "main" {
-		return nil, fmt.Errorf("%s: expected a single generator main program", env.Main)
-	}
-	pkg := pkgs[0]
-	var calls []*ast.CallExpr
-	for _, file := range pkg.Syntax {
-		ast.Inspect(file, func(node ast.Node) bool {
-			if call, ok := node.(*ast.CallExpr); ok && isRouteFunction(pkg.TypesInfo, call.Fun, "Generate") {
-				calls = append(calls, call)
-			}
-			return true
-		})
-	}
-	if len(calls) != 1 {
-		return nil, fmt.Errorf("%s: expected one direct route.Generate call, found %d", env.Main, len(calls))
-	}
-	var middleware []*types.Func
-	for _, arg := range calls[0].Args {
-		option, ok := ast.Unparen(arg).(*ast.CallExpr)
-		if !ok || !isRouteFunction(pkg.TypesInfo, option.Fun, "UseMiddleware") {
-			continue
-		}
-		for _, ref := range option.Args {
-			fn := generate.NamedFunction(pkg.TypesInfo, ref)
-			if fn == nil || fn.Type().(*types.Signature).Recv() != nil {
-				return nil, fmt.Errorf("%s: UseMiddleware requires a named package function", pkg.Fset.Position(ref.Pos()))
-			}
-			if fn.Type().(*types.Signature).TypeParams().Len() != 0 {
-				return nil, fmt.Errorf("%s: UseMiddleware requires a non-generic function", pkg.Fset.Position(ref.Pos()))
-			}
-			if err := accessibleFunction(fn, destination); err != nil {
-				return nil, fmt.Errorf("%s: %w", pkg.Fset.Position(ref.Pos()), err)
-			}
-			middleware = append(middleware, fn)
-		}
-	}
-	if len(middleware) != count {
-		return nil, fmt.Errorf("%s: pass UseMiddleware directly to Generate with named function arguments", pkg.Fset.Position(calls[0].Pos()))
-	}
-	return middleware, nil
-}
-
-func isRouteFunction(info *types.Info, expression ast.Expr, name string) bool {
-	fn := generate.NamedFunction(info, expression)
-	return fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == routePackage && fn == fn.Pkg().Scope().Lookup(name)
-}
-
-func accessibleFunction(fn *types.Func, destination string) error {
-	if fn.Pkg().Name() == "main" || (fn.Pkg().Path() != destination && !fn.Exported()) {
-		return fmt.Errorf("%s is not accessible from %s", fn.FullName(), destination)
 	}
 	return nil
 }

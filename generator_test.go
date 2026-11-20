@@ -34,6 +34,18 @@ func TestGeneratedOpenAPIPath(t *testing.T) {
 			t.Errorf("unexpected path parameter %d: %+v", i, param)
 		}
 	}
+	remainder := spec.Paths["/files/{files-tail}"]["get"]
+	if len(remainder.Parameters) != 1 {
+		t.Fatalf("unexpected file path operation: %+v", remainder)
+	}
+	param := remainder.Parameters[0]
+	if param.Name != "files-tail" || param.In != "path" || !param.Required || !param.Remainder || param.Schema.Type != "string" {
+		t.Errorf("unexpected remainder parameter: %+v", param)
+	}
+	base, exists := spec.Paths["/files"]["get"]
+	if !exists || len(base.Parameters) != 0 {
+		t.Errorf("unexpected base operation: %+v", base)
+	}
 }
 
 func TestGeneratePreservesOutput(t *testing.T) {
@@ -85,6 +97,8 @@ import (
 	"strconv"
 )
 func Int(namedPath string) (int, error) { return strconv.Atoi(namedPath) }
+// Path: files/{tail...}
+func TailByName(tail []string) []string { return tail }
 func Any() any { return 1 }
 func ResponseEncoder(context.Context, http.ResponseWriter, *http.Request, any) error { return nil }
 `
@@ -158,6 +172,21 @@ func TestDefaultError(t *testing.T) {
 			diagnostics: []string{"no compatible getter", "PostNews", "newsID", "Other", "endpoint.go:"},
 		},
 		{
+			name: "non-final remainder placeholder", path: "provider/providers.go", original: providers,
+			content:     strings.Replace(providers, "func Int(namedPath string)", "// Path: {namedPath...}/extra\nfunc Int(namedPath string)", 1),
+			diagnostics: []string{"{namedPath...}", "must be the final segment", "providers.go:"},
+		},
+		{
+			name: "invalid remainder input", path: "provider/providers.go", original: providers,
+			content:     strings.Replace(providers, "func Int(namedPath string)", "// Path: {namedPath...}\nfunc Int(namedPath string)", 1),
+			diagnostics: []string{"{namedPath...}", "requires a []string parameter named namedPath", "providers.go:"},
+		},
+		{
+			name: "path after remainder", path: "endpoint/endpoint.go", original: endpoint,
+			content:     "package endpoint\nfunc PostNews(tail []string, newsID int) {}\n",
+			diagnostics: []string{"cannot add a path segment after the remaining path", "endpoint.go:"},
+		},
+		{
 			name: "duplicate", path: "endpoint/endpoint.go", original: endpoint,
 			content:     endpoint + "func PostDuplicate(NewsID int) {}\n",
 			diagnostics: []string{"duplicate POST /news-id/", "PostNews", "PostDuplicate"},
@@ -171,12 +200,6 @@ func TestDefaultError(t *testing.T) {
 			name: "output dependency", path: "endpoint/endpoint.go", original: endpoint,
 			content:     "package endpoint\nimport \"example.com/app/out\"\nvar _ = generated.Handler\nfunc PostNews(newsID int) {}\n",
 			diagnostics: []string{"endpoint", "out", "import cycle"},
-		},
-		{
-			name: "middleware closure", path: "cmd/main.go", original: generator,
-			content: strings.Replace(strings.Replace(generator, "\"log\"", "\"log\"; \"net/http\"", 1),
-				"routing.Bindings", "routing.UseMiddleware(func(h http.Handler) http.Handler { return h }), routing.Bindings", 1),
-			diagnostics: []string{"UseMiddleware", "named package function", "main.go:"},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

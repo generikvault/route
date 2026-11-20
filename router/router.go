@@ -98,13 +98,16 @@ func PathValue(r *http.Request, index int) string {
 }
 
 // RemainingPath returns the decoded trailing segments for a remainder route.
+// It returns nil when there are no trailing segments.
 func RemainingPath(r *http.Request) []string {
 	values, _ := r.Context().Value(matchKey{}).(matched)
 	return values.remainder
 }
 
 // ServeHTTP dispatches matching fixed routes before variable routes, then
-// remainder routes. HEAD first tries an explicit HEAD route, then GET.
+// remainder routes. Fixed segments match case-insensitively. Segments are split
+// before decoding, so an encoded slash can belong to a single segment.
+// HEAD first tries an explicit HEAD route, then GET. A miss returns HTTP 404.
 func (r *Router) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 	path, err := splitPath(request.URL)
 	if err != nil {
