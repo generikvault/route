@@ -9,7 +9,7 @@ func TestBlockNames(t *testing.T) {
 	file := NewFile("result", "example.com/result")
 	body := file.NewBlock()
 	outer := body.Name("value")
-	first, second := body.Child(), body.Child()
+	first, second := body.Block(), body.Block()
 	names := []string{
 		outer.Name,
 		first.Name("value").Name,

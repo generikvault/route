@@ -5,7 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 
-	"github.com/generikvault/route/generate"
+	"github.com/generikvault/route/internal/generate"
 )
 
 // NewGoFile builds Go source for the destination and reserves names declared in its active files.
