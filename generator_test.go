@@ -92,15 +92,17 @@ func main() {
 	write("cmd/main.go", generator)
 	const providers = `package provider
 import (
-	"context"
-	"net/http"
 	"strconv"
 )
 func Int(namedPath string) (int, error) { return strconv.Atoi(namedPath) }
 // Path: files/{tail...}
 func TailByName(tail []string) []string { return tail }
 func Any() any { return 1 }
-func ResponseEncoder(context.Context, http.ResponseWriter, *http.Request, any) {}
+`
+	const serveResult = `package provider
+import "net/http"
+func ServeResult(http.ResponseWriter, *http.Request, func() (any, error)) {}
+func ScopedByName(use func(string) error) error { return use("") }
 `
 	write("provider/providers.go", providers)
 	const endpoint = "package endpoint\nfunc PostNews(newsID int) error { return nil }\n"
@@ -167,6 +169,7 @@ func TestDefaultError(t *testing.T) {
 	for _, tt := range []struct {
 		name, path, content, original string
 		diagnostics                   []string
+		withServeResult               bool
 	}{
 		{
 			name: "ambiguous", path: "provider/providers.go", original: providers,
@@ -179,9 +182,14 @@ func TestDefaultError(t *testing.T) {
 			diagnostics: []string{"no compatible getter", "PostNews", "newsID", "Other", "endpoint.go:"},
 		},
 		{
-			name: "error-returning response encoder", path: "provider/providers.go", original: providers,
-			content:     strings.Replace(providers, "*http.Request, any) {}", "*http.Request, any) error { return nil }", 1),
-			diagnostics: []string{"ResponseEncoder", "expected func(context.Context, http.ResponseWriter, *http.Request, any)\n"},
+			name: "error-returning ServeResult", path: "provider/result.go",
+			content:     strings.Replace(serveResult, ")) {}", ")) error { return nil }", 1),
+			diagnostics: []string{"ServeResult", "expected func(http.ResponseWriter, *http.Request, func() (any, error))\n"},
+		},
+		{
+			name: "missing ServeResult", path: "endpoint/endpoint.go", original: endpoint,
+			content:     "package endpoint\nfunc PostNews(newsID int) int { return newsID }\n",
+			diagnostics: []string{"value-returning handler requires a ServeResult"},
 		},
 		{
 			name: "non-final remainder placeholder", path: "provider/providers.go", original: providers,
@@ -204,9 +212,10 @@ func TestDefaultError(t *testing.T) {
 			diagnostics: []string{"duplicate POST /news-id/", "PostNews", "PostDuplicate"},
 		},
 		{
-			name: "inaccessible response", path: "endpoint/endpoint.go", original: endpoint,
-			content:     "package endpoint\ntype hidden int\nfunc PostNews(newsID int) hidden { return 0 }\n",
-			diagnostics: []string{"validate " + generatedFile, "hidden"},
+			name: "inaccessible scoped response", path: "endpoint/endpoint.go", original: endpoint,
+			content:         "package endpoint\ntype hidden int\nfunc PostNews(newsID int, scoped string) hidden { return 0 }\n",
+			diagnostics:     []string{"validate " + generatedFile, "hidden"},
+			withServeResult: true,
 		},
 		{
 			name: "output dependency", path: "endpoint/endpoint.go", original: endpoint,
@@ -216,7 +225,15 @@ func TestDefaultError(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			write(tt.path, tt.content)
-			defer write(tt.path, tt.original)
+			if tt.original == "" {
+				defer os.Remove(filepath.Join(dir, filepath.FromSlash(tt.path)))
+			} else {
+				defer write(tt.path, tt.original)
+			}
+			if tt.withServeResult {
+				write("provider/result.go", serveResult)
+				defer os.Remove(filepath.Join(dir, "provider", "result.go"))
+			}
 			log, err := run("generate", "./out")
 			if err == nil {
 				t.Fatal("generation unexpectedly succeeded")

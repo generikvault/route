@@ -107,7 +107,7 @@ func RemainingPath(r *http.Request) []string {
 // ServeHTTP dispatches matching fixed routes before variable routes, then
 // remainder routes. Fixed segments match case-insensitively. Segments are split
 // before decoding, so an encoded slash can belong to a single segment.
-// HEAD first tries an explicit HEAD route, then GET. A miss returns HTTP 404.
+// The request method must match the registered method. A miss returns HTTP 404.
 func (r *Router) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 	path, err := splitPath(request.URL)
 	if err != nil {
@@ -115,9 +115,6 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 		return
 	}
 	match := r.methods[request.Method].match(path, nil)
-	if match.handler == nil && request.Method == http.MethodHead {
-		match = r.methods[http.MethodGet].match(path, nil)
-	}
 	if match.handler == nil {
 		http.Error(w, "not found", http.StatusNotFound)
 		return

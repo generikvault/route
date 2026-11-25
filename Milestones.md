@@ -26,8 +26,8 @@ currently used for path binding. The shape of the adapter interface is open.
 
 Allow providers to obtain arguments from other providers. Define how generation
 reports dependency cycles, when consumers share a value within a request, and
-how long scoped resources stay open. Decide whether response encoders and error
-handlers can also use provider dependencies.
+how long scoped resources stay open. Decide whether `ServeResult` can also use
+provider dependencies.
 
 ## OpenAPI metadata
 
@@ -37,4 +37,8 @@ and status codes for the generated OpenAPI specification.
 ## HTTP compatibility
 
 Define which HTTP behaviors applications can rely on when migrating from
-`route.New`, including path matching, HEAD fallback, and error responses.
+`route.New`, including path matching and error responses.
+
+Decide whether HEAD requests should fall back to GET routes. If so, define
+whether the GET handler runs, which response headers HEAD should include,
+and how the response body is suppressed.

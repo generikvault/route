@@ -13,11 +13,6 @@ paths:
       responses:
         2XX:
           description: Successful response
-  /fallback:
-    get:
-      responses:
-        2XX:
-          description: Successful response
   /files:
     get:
       responses:
@@ -123,6 +118,16 @@ paths:
     delete:
       responses:
         "200":
+          description: Successful response
+  /result:
+    get:
+      responses:
+        2XX:
+          description: Successful response
+  /scoped:
+    get:
+      responses:
+        2XX:
           description: Successful response
   /status:
     head:

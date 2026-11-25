@@ -20,8 +20,9 @@ func Handler() *router.Router {
 	routes.Register("GET", []string{"files"}, true, http.HandlerFunc(serveGetFiles))
 	routes.Register("GET", []string{"filters"}, false, http.HandlerFunc(serveGetFilters))
 	routes.Register("GET", []string{"gitlab"}, false, http.HandlerFunc(serveGetGitlab))
-	routes.Register("GET", []string{"fallback"}, false, http.HandlerFunc(serveGetHeadFallback))
 	routes.Register("GET", []string{"hello"}, false, http.HandlerFunc(serveGetIt))
+	routes.Register("GET", []string{"result"}, false, http.HandlerFunc(serveGetOptionalResult))
+	routes.Register("GET", []string{"scoped"}, false, http.HandlerFunc(serveGetScoped))
 	routes.Register("GET", []string{"id", "featured"}, false, http.HandlerFunc(serveGetSpecial))
 	routes.Register("GET", []string{"id", ""}, false, http.HandlerFunc(serveGetValue))
 	routes.Register("HEAD", []string{"status"}, false, http.HandlerFunc(serveHeadStatus))
@@ -34,45 +35,20 @@ func Handler() *router.Router {
 	return routes
 }
 func serveGetFileIndex(w http.ResponseWriter, r *http.Request) {
-	var response string
-	if err := func() error {
+	providers.ServeResult(w, r, func() (any, error) {
 		files := providers.FixedNamedPath()
 		index := providers.FixedNamedPath()
-		if r.Method == http.MethodHead {
-			return nil
-		}
-		response = handlers.GetFileIndex(files, index)
-		return nil
-	}(); err != nil {
-		providers.HandleError(r.Context(), w, err)
-		return
-	}
-	if r.Method == http.MethodHead {
-		return
-	}
-	providers.ResponseEncoder(r.Context(), w, r, response)
+		return handlers.GetFileIndex(files, index), nil
+	})
 }
 func serveGetFiles(w http.ResponseWriter, r *http.Request) {
-	var response []string
-	if err := func() error {
+	providers.ServeResult(w, r, func() (any, error) {
 		files := providers.FilesByName(router.RemainingPath(r))
-		if r.Method == http.MethodHead {
-			return nil
-		}
-		response = handlers.GetFiles(files)
-		return nil
-	}(); err != nil {
-		providers.HandleError(r.Context(), w, err)
-		return
-	}
-	if r.Method == http.MethodHead {
-		return
-	}
-	providers.ResponseEncoder(r.Context(), w, r, response)
+		return handlers.GetFiles(files), nil
+	})
 }
 func serveGetFilters(w http.ResponseWriter, r *http.Request) {
-	var response string
-	if err := func() error {
+	providers.ServeResult(w, r, func() (any, error) {
 		params := new(struct {
 			UserID   int
 			Enabled  *bool    "getter:\"on\""
@@ -83,11 +59,11 @@ func serveGetFilters(w http.ResponseWriter, r *http.Request) {
 		{
 			values := query["user-id"]
 			if len(values) != 1 {
-				return fmt.Errorf("%s: expected 1 value, got %d", "query field UserID", len(values))
+				return nil, fmt.Errorf("%s: expected 1 value, got %d", "query field UserID", len(values))
 			}
 			parsed, err := strconv.Atoi(values[0])
 			if err != nil {
-				return err
+				return nil, err
 			}
 			params.UserID = parsed
 		}
@@ -95,11 +71,11 @@ func serveGetFilters(w http.ResponseWriter, r *http.Request) {
 			values := query["on"]
 			if len(values) != 0 {
 				if len(values) != 1 {
-					return fmt.Errorf("%s: expected 1 value, got %d", "query field Enabled", len(values))
+					return nil, fmt.Errorf("%s: expected 1 value, got %d", "query field Enabled", len(values))
 				}
 				parsed, err := strconv.ParseBool(values[0])
 				if err != nil {
-					return err
+					return nil, err
 				}
 				item := parsed
 				params.Enabled = &item
@@ -116,150 +92,93 @@ func serveGetFilters(w http.ResponseWriter, r *http.Request) {
 			values := query["optional"]
 			if len(values) != 0 {
 				if len(values) != 1 {
-					return fmt.Errorf("%s: expected 1 value, got %d", "query field Optional", len(values))
+					return nil, fmt.Errorf("%s: expected 1 value, got %d", "query field Optional", len(values))
 				}
 				parsed, err := strconv.Atoi(values[0])
 				if err != nil {
-					return err
+					return nil, err
 				}
 				item := parsed
 				params.Optional = &item
 			}
 		}
 		filters := providers.FixedNamedPath()
-		if r.Method == http.MethodHead {
-			return nil
-		}
-		response = handlers.GetFilters(params, filters)
-		return nil
-	}(); err != nil {
-		providers.HandleError(r.Context(), w, err)
-		return
-	}
-	if r.Method == http.MethodHead {
-		return
-	}
-	providers.ResponseEncoder(r.Context(), w, r, response)
+		return handlers.GetFilters(params, filters), nil
+	})
 }
 func serveGetGitlab(w http.ResponseWriter, r *http.Request) {
-	var response model.Gitlab
-	if err := func() error {
+	providers.ServeResult(w, r, func() (any, error) {
 		unrelated, err := providers.GitlabPath(r)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if r.Method == http.MethodHead {
-			return nil
-		}
-		response = handlers.GetGitlab(unrelated)
-		return nil
-	}(); err != nil {
-		providers.HandleError(r.Context(), w, err)
-		return
-	}
-	if r.Method == http.MethodHead {
-		return
-	}
-	providers.ResponseEncoder(r.Context(), w, r, response)
-}
-func serveGetHeadFallback(w http.ResponseWriter, r *http.Request) {
-	var response int
-	if err := func() error {
-		fallback := providers.FixedNamedPath()
-		return providers.MonitorProbe(r, func(probe model.Probe) error {
-			if r.Method == http.MethodHead {
-				return nil
-			}
-			response = handlers.GetHeadFallback(fallback, probe, r)
-			return nil
-		})
-	}(); err != nil {
-		providers.HandleError(r.Context(), w, err)
-		return
-	}
-	if r.Method == http.MethodHead {
-		return
-	}
-	providers.ResponseEncoder(r.Context(), w, r, response)
+		return handlers.GetGitlab(unrelated), nil
+	})
 }
 func serveGetIt(w http.ResponseWriter, r *http.Request) {
-	if err := func() error {
+	providers.ServeResult(w, r, func() (any, error) {
 		hello := providers.FixedNamedPath()
-		if r.Method == http.MethodHead {
-			return nil
-		}
 		handlers.GetIt(hello)
-		return nil
-	}(); err != nil {
-		providers.HandleError(r.Context(), w, err)
-	}
+		return nil, nil
+	})
+}
+func serveGetOptionalResult(w http.ResponseWriter, r *http.Request) {
+	providers.ServeResult(w, r, func() (any, error) {
+		result := providers.FixedNamedPath()
+		return handlers.GetOptionalResult(result), nil
+	})
+}
+func serveGetScoped(w http.ResponseWriter, r *http.Request) {
+	providers.ServeResult(w, r, func() (any, error) {
+		scoped := providers.FixedNamedPath()
+		var response int
+		if err := providers.MonitorProbe(r, func(probe model.Probe) error {
+			response = handlers.GetScoped(scoped, probe, r)
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+		return response, nil
+	})
 }
 func serveGetSpecial(w http.ResponseWriter, r *http.Request) {
-	var response string
-	if err := func() error {
+	providers.ServeResult(w, r, func() (any, error) {
 		id := providers.FixedNamedPath()
 		featured := providers.FixedNamedPath()
-		if r.Method == http.MethodHead {
-			return nil
-		}
-		response = handlers.GetSpecial(id, featured)
-		return nil
-	}(); err != nil {
-		providers.HandleError(r.Context(), w, err)
-		return
-	}
-	if r.Method == http.MethodHead {
-		return
-	}
-	providers.ResponseEncoder(r.Context(), w, r, response)
+		return handlers.GetSpecial(id, featured), nil
+	})
 }
 func serveGetValue(w http.ResponseWriter, r *http.Request) {
-	var response string
-	if err := func() error {
+	providers.ServeResult(w, r, func() (any, error) {
 		id := providers.String(router.PathValue(r, 0))
-		if r.Method == http.MethodHead {
-			return nil
-		}
-		response = handlers.GetValue(id)
-		return nil
-	}(); err != nil {
-		providers.HandleError(r.Context(), w, err)
-		return
-	}
-	if r.Method == http.MethodHead {
-		return
-	}
-	providers.ResponseEncoder(r.Context(), w, r, response)
+		return handlers.GetValue(id), nil
+	})
 }
 func serveHeadStatus(w http.ResponseWriter, r *http.Request) {
-	if err := func() error {
+	providers.ServeResult(w, r, func() (any, error) {
 		status := providers.FixedNamedPath()
 		handlers.HeadStatus(status, r)
-		return nil
-	}(); err != nil {
-		providers.HandleError(r.Context(), w, err)
-	}
+		return nil, nil
+	})
 }
 func servePATCHWork(w http.ResponseWriter, r *http.Request) {
-	var response int
-	if err := func() error {
+	providers.ServeResult(w, r, func() (any, error) {
 		work := providers.FixedNamedPath()
-		return providers.MonitorProbe(r, func(r2 model.Probe) error {
+		var response int
+		if err := providers.MonitorProbe(r, func(r2 model.Probe) error {
 			return providers.MonitorStore(r, func(err *model.Store) error {
 				var handlerErr error
 				response, handlerErr = handlers.PATCHWork(work, r2, err, r)
 				return handlerErr
 			})
-		})
-	}(); err != nil {
-		providers.HandleError(r.Context(), w, err)
-		return
-	}
-	providers.ResponseEncoder(r.Context(), w, r, response)
+		}); err != nil {
+			return nil, err
+		}
+		return response, nil
+	})
 }
 func servePostBody(w http.ResponseWriter, r *http.Request) {
-	var response struct{ Total int }
-	if err := func() error {
+	providers.ServeResult(w, r, func() (any, error) {
 		body, err := providers.BodyByName[struct {
 			Left   model.ID
 			Right  model2.ID
@@ -267,69 +186,51 @@ func servePostBody(w http.ResponseWriter, r *http.Request) {
 			Nested *model2.Detail[int]
 		}](r)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		var handlerErr error
-		response, handlerErr = handlers.PostBody(body)
-		return handlerErr
-	}(); err != nil {
-		providers.HandleError(r.Context(), w, err)
-		return
-	}
-	providers.ResponseEncoder(r.Context(), w, r, response)
+		response, err2 := handlers.PostBody(body)
+		if err2 != nil {
+			return nil, err2
+		}
+		return response, nil
+	})
 }
 func servePostMonitor(w http.ResponseWriter, r *http.Request) {
-	var response string
-	if err := func() error {
+	providers.ServeResult(w, r, func() (any, error) {
 		module, err := providers.IntID(router.PathValue(r, 0))
 		if err != nil {
-			return err
+			return nil, err
 		}
 		monitor, err2 := providers.IntID(router.PathValue(r, 1))
 		if err2 != nil {
-			return err2
+			return nil, err2
 		}
-		response = handlers.PostMonitor(module, monitor)
-		return nil
-	}(); err != nil {
-		providers.HandleError(r.Context(), w, err)
-		return
-	}
-	providers.ResponseEncoder(r.Context(), w, r, response)
+		return handlers.PostMonitor(module, monitor), nil
+	})
 }
 func servePostNews(w http.ResponseWriter, r *http.Request) {
-	if err := func() error {
+	providers.ServeResult(w, r, func() (any, error) {
 		newsID, err := providers.Int(router.PathValue(r, 0))
 		if err != nil {
-			return err
+			return nil, err
 		}
-		return handlers.PostNews(r.Context(), newsID)
-	}(); err != nil {
-		providers.HandleError(r.Context(), w, err)
-	}
+		return nil, handlers.PostNews(r.Context(), newsID)
+	})
 }
 func servePutBody(w http.ResponseWriter, r *http.Request) {
-	var response int
-	if err := func() error {
+	providers.ServeResult(w, r, func() (any, error) {
 		body, err := providers2.BodyByName(r)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		response = handlers.PutBody(body)
-		return nil
-	}(); err != nil {
-		providers.HandleError(r.Context(), w, err)
-		return
-	}
-	providers.ResponseEncoder(r.Context(), w, r, response)
+		return handlers.PutBody(body), nil
+	})
 }
 func serveDeleteResource(w http.ResponseWriter, r *http.Request) {
-	if err := func() error {
+	providers.ServeResult(w, r, func() (any, error) {
 		svc := providers.Service(r)
 		remove := providers.FixedNamedPath()
 		svc.DeleteResource(remove, r)
-		return nil
-	}(); err != nil {
-		providers.HandleError(r.Context(), w, err)
-	}
+		return nil, nil
+	})
 }

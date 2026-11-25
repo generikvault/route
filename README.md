@@ -75,7 +75,7 @@ func FilesByName(tail []string) []string {
 ```
 
 `GET /files/a%2Fb/c` passes `[]string{"a/b", "c"}` to `GetFiles`.
-Value-returning handlers use the binding package's response encoder.
+Value-returning handlers use the binding package's `ServeResult` function.
 See the package documentation for signatures and path conventions.
 [Package GoDoc](https://pkg.go.dev/github.com/generikvault/route)
 

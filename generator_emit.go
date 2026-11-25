@@ -39,11 +39,12 @@ func emitRoutes(file *generate.File, plan routingPlan) ([]byte, error) {
 }
 
 type adapterEmitter struct {
-	file     *generate.File
-	handler  handlerPlan
-	request  *ast.Ident
-	response *ast.Ident
-	args     []ast.Expr
+	file          *generate.File
+	handler       handlerPlan
+	request       *ast.Ident
+	response      *ast.Ident
+	args          []ast.Expr
+	returnsResult bool
 }
 
 func emitAdapter(file *generate.File, plan routingPlan, handler handlerPlan, name *ast.Ident) (*ast.FuncDecl, error) {
@@ -51,42 +52,32 @@ func emitAdapter(file *generate.File, plan routingPlan, handler handlerPlan, nam
 	w := body.Name("w")
 	e := adapterEmitter{
 		file: file, handler: handler,
-		request: body.Name("r"),
-		args:    make([]ast.Expr, len(handler.arguments)),
+		request:       body.Name("r"),
+		args:          make([]ast.Expr, len(handler.arguments)),
+		returnsResult: plan.serveResult != nil,
 	}
-	if handler.result != nil {
-		resultType, err := file.Type(handler.result)
-		if err != nil {
-			return nil, err
-		}
-		e.response = body.Var("response", resultType)
+	var results []*ast.Field
+	if e.returnsResult {
+		results = append(results, field(nil, ast.NewIdent("any")))
 	}
-	run, work := body.FuncLit(functionType(nil, field(nil, ast.NewIdent("error"))))
+	results = append(results, field(nil, ast.NewIdent("error")))
+	run, work := body.FuncLit(functionType(nil, results...))
 	if err := e.bind(work, 0); err != nil {
 		return nil, err
 	}
-	workFailure, workErr := body.IfDefine("err", invoke(run), hasError)
-	if plan.handleErr != nil {
-		workFailure.Call(invoke(file.Symbol(plan.handleErr), e.context(), w, workErr))
+	if e.returnsResult {
+		body.Call(invoke(file.Symbol(plan.serveResult), w, e.request, run))
 	} else {
+		workFailure, workErr := body.IfDefine("err", invoke(run), hasError)
 		workFailure.Call(invoke(packageMember(file, "net/http", "http", "Error"), w, invoke(member(workErr, "Error")),
 			packageMember(file, "net/http", "http", "StatusInternalServerError")))
-	}
-	if e.response != nil {
-		workFailure.Return()
-	}
-	if e.response != nil {
-		if handler.method == "GET" {
-			e.skipHead(body)
-		}
-		body.Call(invoke(file.Symbol(plan.encoder), e.context(), w, e.request, e.response))
 	}
 	return &ast.FuncDecl{
 		Name: name,
 		Type: functionType([]*ast.Field{
 			field(w, packageMember(file, "net/http", "http", "ResponseWriter")),
 			field(e.request, &ast.StarExpr{X: packageMember(file, "net/http", "http", "Request")}),
-		}, nil),
+		}),
 		Body: body.AST(),
 	}, nil
 }
@@ -95,9 +86,12 @@ func (e *adapterEmitter) context() ast.Expr {
 	return invoke(member(e.request, "Context"))
 }
 
-func (e *adapterEmitter) skipHead(body *generate.Block, results ...ast.Expr) {
-	method := packageMember(e.file, "net/http", "http", "MethodHead")
-	body.If(binary(member(e.request, "Method"), token.EQL, method)).Return(results...)
+func (e *adapterEmitter) returnWithoutResult(body *generate.Block, failure ast.Expr) {
+	if e.returnsResult {
+		body.Return(ast.NewIdent("nil"), failure)
+	} else {
+		body.Return(failure)
+	}
 }
 
 func (e *adapterEmitter) bind(body *generate.Block, index int) error {
@@ -130,7 +124,7 @@ func (e *adapterEmitter) bind(body *generate.Block, index int) error {
 			e.args[index] = value
 			failure := body.Name("err")
 			body.Assign(token.DEFINE, []ast.Expr{value, failure}, getterCall)
-			body.If(hasError(failure)).Return(failure)
+			e.returnWithoutResult(body.If(hasError(failure)), failure)
 		}
 	}
 	e.invokeHandler(body)
@@ -164,6 +158,13 @@ func (e *adapterEmitter) getterCall(arg argumentPlan) (*ast.CallExpr, error) {
 }
 
 func (e *adapterEmitter) callback(body *generate.Block, index int, arg argumentPlan, getterCall *ast.CallExpr) error {
+	if e.returnsResult && e.handler.result != nil {
+		resultType, err := e.file.Type(e.handler.result)
+		if err != nil {
+			return err
+		}
+		e.response = body.Var("response", resultType)
+	}
 	typ, err := e.file.Type(arg.typ)
 	if err != nil {
 		return err
@@ -173,11 +174,19 @@ func (e *adapterEmitter) callback(body *generate.Block, index int, arg argumentP
 	value := callbackBody.Name(arg.name)
 	signature.Params.List = []*ast.Field{field(value, typ)}
 	e.args[index] = value
-	if err := e.bind(callbackBody, index+1); err != nil {
+	nested := *e
+	nested.returnsResult = false
+	if err := nested.bind(callbackBody, index+1); err != nil {
 		return err
 	}
 	getterCall.Args = append(getterCall.Args, callback)
-	body.Return(getterCall)
+	if e.returnsResult && e.response != nil {
+		failure, errName := body.IfDefine("err", getterCall, hasError)
+		e.returnWithoutResult(failure, errName)
+		body.Return(e.response, ast.NewIdent("nil"))
+	} else {
+		e.returnWithoutResult(body, getterCall)
+	}
 	return nil
 }
 
@@ -190,8 +199,16 @@ func (e *adapterEmitter) invokeHandler(body *generate.Block) {
 		function = e.file.Symbol(e.handler.Func)
 	}
 	call := invoke(function, args...)
-	if e.handler.method == "GET" {
-		e.skipHead(body, ast.NewIdent("nil"))
+	if e.returnsResult && e.handler.result != nil {
+		if e.handler.hasError {
+			value, failure := body.Name("response"), body.Name("err")
+			body.Assign(token.DEFINE, []ast.Expr{value, failure}, call)
+			e.returnWithoutResult(body.If(hasError(failure)), failure)
+			body.Return(value, ast.NewIdent("nil"))
+		} else {
+			body.Return(call, ast.NewIdent("nil"))
+		}
+		return
 	}
 	exit := ast.Expr(ast.NewIdent("nil"))
 	switch {
@@ -206,7 +223,7 @@ func (e *adapterEmitter) invokeHandler(body *generate.Block) {
 	default:
 		body.Call(call)
 	}
-	body.Return(exit)
+	e.returnWithoutResult(body, exit)
 }
 
 func (e *adapterEmitter) emitQuery(body *generate.Block, name string, query queryPlan) (*ast.Ident, error) {
@@ -257,7 +274,7 @@ func (e *adapterEmitter) emitQueryField(body *generate.Block, value, values *ast
 	}
 	message := "query field " + query.field
 	invalidCount := parseBody.If(binary(count, token.NEQ, integer(1)))
-	invalidCount.Return(invoke(packageMember(e.file, "fmt", "fmt", "Errorf"), literal("%s: expected 1 value, got %d"), literal(message), count))
+	e.returnWithoutResult(invalidCount, invoke(packageMember(e.file, "fmt", "fmt", "Errorf"), literal("%s: expected 1 value, got %d"), literal(message), count))
 	parsed, err := e.parseQueryScalar(parseBody, &ast.IndexExpr{X: raw, Index: integer(0)}, query)
 	if err != nil {
 		return err
@@ -280,7 +297,7 @@ func (e *adapterEmitter) parseQueryScalar(body *generate.Block, raw ast.Expr, qu
 		}
 		parsed, errName := body.Name("parsed"), body.Name("err")
 		body.Assign(token.DEFINE, []ast.Expr{parsed, errName}, invoke(packageMember(e.file, "strconv", "strconv", parser), raw))
-		body.If(hasError(errName)).Return(errName)
+		e.returnWithoutResult(body.If(hasError(errName)), errName)
 		value = parsed
 	}
 	if !types.Identical(query.scalar, types.Typ[query.kind]) {
@@ -313,10 +330,10 @@ func field(name *ast.Ident, typ ast.Expr) *ast.Field {
 	return f
 }
 
-func functionType(params []*ast.Field, result *ast.Field) *ast.FuncType {
+func functionType(params []*ast.Field, results ...*ast.Field) *ast.FuncType {
 	typ := &ast.FuncType{Params: &ast.FieldList{List: params}}
-	if result != nil {
-		typ.Results = &ast.FieldList{List: []*ast.Field{result}}
+	if len(results) != 0 {
+		typ.Results = &ast.FieldList{List: results}
 	}
 	return typ
 }

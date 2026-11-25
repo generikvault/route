@@ -1,7 +1,6 @@
 package providers
 
 import (
-	"context"
 	"encoding/json"
 	"log"
 	"net/http"
@@ -81,7 +80,20 @@ func Service(r *http.Request) *receiver.Service {
 	return &receiver.Service{}
 }
 
-func ResponseEncoder(ctx context.Context, w http.ResponseWriter, r *http.Request, value any) {
+func ServeResult(w http.ResponseWriter, r *http.Request, run func() (any, error)) {
+	ctx := r.Context()
+	value, err := run()
+	if err != nil {
+		model.Record(ctx, "error")
+		if trace := model.From(ctx); trace != nil {
+			trace.Error = err
+		}
+		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+		return
+	}
+	if value == nil {
+		return
+	}
 	model.Record(ctx, "encode")
 	if r.Header.Get("X-Fail") == "encode" {
 		value = make(chan int)
@@ -94,12 +106,4 @@ func ResponseEncoder(ctx context.Context, w http.ResponseWriter, r *http.Request
 	if _, err := w.Write(append(response, '\n')); err != nil {
 		log.Printf("writing response: %v", err)
 	}
-}
-
-func HandleError(ctx context.Context, w http.ResponseWriter, err error) {
-	model.Record(ctx, "error")
-	if trace := model.From(ctx); trace != nil {
-		trace.Error = err
-	}
-	http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 }

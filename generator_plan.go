@@ -75,9 +75,8 @@ type handlerPlan struct {
 }
 
 type routingPlan struct {
-	handlers  []handlerPlan
-	encoder   *types.Func
-	handleErr *types.Func
+	handlers    []handlerPlan
+	serveResult *types.Func
 }
 
 var (
@@ -96,30 +95,26 @@ func planRoutes(p *project.Project, cfg generationConfig) (routingPlan, error) {
 	}
 	var plan routingPlan
 	var getters []getterPlan
-	var encoder, handleErr project.Function
+	var serveResult project.Function
+	runResult := types.NewSignatureType(nil, nil, nil, nil, types.NewTuple(
+		types.NewVar(0, nil, "", anyType),
+		types.NewVar(0, nil, "", errorType),
+	), false)
 	for decl := range p.Functions(project.InPackages(cfg.getters...), project.Exported, project.WithoutReceiver) {
 		switch decl.Func.Name() {
-		case "ResponseEncoder":
-			if encoder.Func != nil {
-				return plan, fmt.Errorf("duplicate response encoders: %s and %s", encoder, decl)
+		case "ServeResult":
+			if serveResult.Func != nil {
+				return plan, fmt.Errorf("duplicate ServeResult bindings: %s and %s", serveResult, decl)
 			}
-			if !matchesSignature(decl.Func.Signature(), []types.Type{source.context, source.writer, source.request, anyType}, nil) {
-				return plan, fmt.Errorf("%s: expected func(context.Context, http.ResponseWriter, *http.Request, any)", decl)
+			if !matchesSignature(decl.Func.Signature(), []types.Type{source.writer, source.request, runResult}, nil) {
+				return plan, fmt.Errorf("%s: expected func(http.ResponseWriter, *http.Request, func() (any, error))", decl)
 			}
-			encoder = decl
-		case "HandleError":
-			if handleErr.Func != nil {
-				return plan, fmt.Errorf("duplicate error handlers: %s and %s", handleErr, decl)
-			}
-			if !matchesSignature(decl.Func.Signature(), []types.Type{source.context, source.writer, errorType}, nil) {
-				return plan, fmt.Errorf("%s: expected func(context.Context, http.ResponseWriter, error)", decl)
-			}
-			handleErr = decl
+			serveResult = decl
 		default:
 			getters = append(getters, classifyGetter(decl, source))
 		}
 	}
-	plan.encoder, plan.handleErr = encoder.Func, handleErr.Func
+	plan.serveResult = serveResult.Func
 	paths := make(map[string]project.Function)
 	used := make(map[string]bool)
 	for decl := range p.Functions(project.InPackages(cfg.handlers...), project.Exported) {
@@ -131,8 +126,8 @@ func planRoutes(p *project.Project, cfg generationConfig) (routingPlan, error) {
 		if err != nil {
 			return plan, err
 		}
-		if handler.result != nil && plan.encoder == nil {
-			return plan, fmt.Errorf("%s: value-returning handler requires a ResponseEncoder in a binding package", decl)
+		if handler.result != nil && plan.serveResult == nil {
+			return plan, fmt.Errorf("%s: value-returning handler requires a ServeResult in a binding package", decl)
 		}
 		key := fmt.Sprintf("%s %q %t", method, handler.path, handler.remainder != "")
 		if existing, ok := paths[key]; ok {

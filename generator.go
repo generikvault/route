@@ -25,9 +25,9 @@ type generationConfig struct {
 	queryNames        map[string]bool
 }
 
-// Bindings selects packages containing value providers, response encoders, and
-// error handlers by module-relative glob. See the package documentation for
-// provider signatures and path conventions.
+// Bindings selects packages containing value providers and ServeResult by
+// module-relative glob. See the package documentation for provider signatures
+// and path conventions.
 func Bindings(patterns ...string) GenerateOption {
 	return func(cfg *generationConfig) error {
 		cfg.getters = append(cfg.getters, patterns...)

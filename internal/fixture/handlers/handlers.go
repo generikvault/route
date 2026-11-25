@@ -24,6 +24,8 @@ func PostMonitor(module, monitor first.ID) string {
 
 func GetIt(hello route.Fixed) {}
 
+func GetOptionalResult(result route.Fixed) any { return nil }
+
 func GetGitlab(unrelated first.Gitlab) first.Gitlab {
 	return unrelated
 }
@@ -75,7 +77,7 @@ func PATCHWork(work route.Fixed, r first.Probe, err *first.Store, request *http.
 	return int(r), nil
 }
 
-func GetHeadFallback(fallback route.Fixed, probe first.Probe, r *http.Request) int {
+func GetScoped(scoped route.Fixed, probe first.Probe, r *http.Request) int {
 	first.Record(r.Context(), "handler")
 	return int(probe)
 }

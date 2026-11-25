@@ -33,6 +33,7 @@ func TestGeneratedRoutes(t *testing.T) {
 		{name: "named path", method: "POST", path: "/news-id/42", status: 200, newsID: 42},
 		{name: "GoDoc path", method: "POST", path: "/module/12/monitor/34", status: 200, response: `"12/34"`, events: []string{"encode"}},
 		{name: "fixed marker and no result", method: "GET", path: "/HELLO", status: 200},
+		{name: "nil result", method: "GET", path: "/result", status: 200},
 		{name: "getter path", method: "GET", path: "/gitlab", response: `"event"`, status: 200, events: []string{"encode"}},
 		{name: "escaped slash", method: "GET", path: "/id/a%2Fb", response: `"a/b"`, status: 200, events: []string{"encode"}},
 		{name: "fixed precedence", method: "GET", path: "/id/FEATURED", response: `"fixed"`, status: 200, events: []string{"encode"}},
@@ -48,8 +49,8 @@ func TestGeneratedRoutes(t *testing.T) {
 		{name: "query required", method: "GET", path: "/filters", status: 422, events: []string{"error"}},
 		{name: "query repeated scalar", method: "GET", path: "/filters?user-id=1&on=true&on=false", status: 422, events: []string{"error"}},
 		{name: "receiver", method: "DELETE", path: "/remove", status: 200, events: []string{"service", "receiver"}},
-		{name: "GET with scoped provider", method: "GET", path: "/fallback", status: 200, response: "42", events: []string{"open probe", "handler", "close probe", "encode"}},
-		{name: "HEAD fallback", method: "HEAD", path: "/fallback", status: 200, events: []string{"open probe", "close probe"}},
+		{name: "GET with scoped provider", method: "GET", path: "/scoped", status: 200, response: "42", events: []string{"open probe", "handler", "close probe", "encode"}},
+		{name: "HEAD on a GET-only route", method: "HEAD", path: "/scoped", status: 404, response: "not found"},
 		{name: "explicit HEAD", method: "HEAD", path: "/status", status: 200, events: []string{"explicit head"}},
 		{name: "no method negotiation", method: "PUT", path: "/hello", status: 404, response: "not found"},
 	} {
