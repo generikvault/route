@@ -85,6 +85,31 @@ Add `route.QueryByName("params")` to bind a handler's `params` struct from
 the URL query. Add `route.OpenAPI()` to generate `openapi.yaml` alongside
 `route_generated.go`.
 
+OpenAPI documents handler return values as `application/json`, assuming
+`ServeResult` uses `encoding/json`. Response schemas include JSON field tags,
+optional fields, and nested types. Interfaces and custom JSON marshalers have
+unconstrained schemas; request bodies and error responses are unspecified.
+
+Named schema components use PascalCase package prefixes, such as `ModelProfile`.
+The longest overlap between the end of a package prefix and the start of a type
+name is merged: `profile.Profile` becomes `Profile`, and `OtherPart` +
+`PartFactory` becomes `OtherPartFactory`. Boundaries are the start, end, and
+positions before uppercase letters; `OtherPart` + `PartialFactory` therefore
+keeps both parts. This also applies to configured prefixes. Generic arguments
+are appended, for example `ModelDetailString`. Anonymous structs stay inline,
+including nested anonymous fields.
+
+Override prefixes with import-path globs; the first matching rule wins:
+
+```go
+route.OpenAPIPackagePrefix("**/other", "Other"),
+route.OpenAPIPackagePrefix("example.com/app/**", "App"),
+```
+
+A rule may match several packages. An empty prefix omits the package prefix.
+Schema name collisions fail generation and identify both Go types; configure
+distinct prefixes to resolve them.
+
 ## Migrate from `route.New`
 
 Move each registration into an exported HTTP-prefixed handler, bind its

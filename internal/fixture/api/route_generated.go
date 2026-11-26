@@ -16,12 +16,14 @@ import (
 
 func Handler() *router.Router {
 	routes := &router.Router{}
+	routes.Register("GET", []string{"anonymous"}, false, http.HandlerFunc(serveGetAnonymous))
 	routes.Register("GET", []string{"files", "index"}, false, http.HandlerFunc(serveGetFileIndex))
 	routes.Register("GET", []string{"files"}, true, http.HandlerFunc(serveGetFiles))
 	routes.Register("GET", []string{"filters"}, false, http.HandlerFunc(serveGetFilters))
 	routes.Register("GET", []string{"gitlab"}, false, http.HandlerFunc(serveGetGitlab))
 	routes.Register("GET", []string{"hello"}, false, http.HandlerFunc(serveGetIt))
 	routes.Register("GET", []string{"result"}, false, http.HandlerFunc(serveGetOptionalResult))
+	routes.Register("GET", []string{"report"}, false, http.HandlerFunc(serveGetReport))
 	routes.Register("GET", []string{"scoped"}, false, http.HandlerFunc(serveGetScoped))
 	routes.Register("GET", []string{"id", "featured"}, false, http.HandlerFunc(serveGetSpecial))
 	routes.Register("GET", []string{"id", ""}, false, http.HandlerFunc(serveGetValue))
@@ -33,6 +35,12 @@ func Handler() *router.Router {
 	routes.Register("PUT", []string{}, false, http.HandlerFunc(servePutBody))
 	routes.Register("DELETE", []string{"remove"}, false, http.HandlerFunc(serveDeleteResource))
 	return routes
+}
+func serveGetAnonymous(w http.ResponseWriter, r *http.Request) {
+	providers.ServeResult(w, r, func() (any, error) {
+		anonymous := providers.FixedNamedPath()
+		return handlers.GetAnonymous(anonymous), nil
+	})
 }
 func serveGetFileIndex(w http.ResponseWriter, r *http.Request) {
 	providers.ServeResult(w, r, func() (any, error) {
@@ -126,6 +134,12 @@ func serveGetOptionalResult(w http.ResponseWriter, r *http.Request) {
 	providers.ServeResult(w, r, func() (any, error) {
 		result := providers.FixedNamedPath()
 		return handlers.GetOptionalResult(result), nil
+	})
+}
+func serveGetReport(w http.ResponseWriter, r *http.Request) {
+	providers.ServeResult(w, r, func() (any, error) {
+		report := providers.FixedNamedPath()
+		return handlers.GetReport(report), nil
 	})
 }
 func serveGetScoped(w http.ResponseWriter, r *http.Request) {

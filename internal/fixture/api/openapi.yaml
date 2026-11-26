@@ -9,15 +9,62 @@ paths:
       responses:
         2XX:
           description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  Total:
+                    type: integer
+                required:
+                  - Total
     put:
       responses:
         2XX:
           description: Successful response
+          content:
+            application/json:
+              schema:
+                type: integer
+  /anonymous:
+    get:
+      summary: GetAnonymous returns unnamed structs inline alongside a named package type.
+      responses:
+        2XX:
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  metadata:
+                    type: object
+                    properties:
+                      count:
+                        type: integer
+                      source:
+                        type: string
+                    required:
+                      - count
+                      - source
+                  profile:
+                    $ref: '#/components/schemas/ModelProfile'
+                required:
+                  - metadata
+                  - profile
   /files:
     get:
       responses:
         2XX:
           description: Successful response
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: array
+                    items:
+                      type: string
+                  - type: "null"
   /files/{files-tail}:
     get:
       parameters:
@@ -30,11 +77,23 @@ paths:
       responses:
         2XX:
           description: Successful response
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: array
+                    items:
+                      type: string
+                  - type: "null"
   /files/index:
     get:
       responses:
         2XX:
           description: Successful response
+          content:
+            application/json:
+              schema:
+                type: string
   /filters:
     get:
       parameters:
@@ -60,11 +119,19 @@ paths:
       responses:
         2XX:
           description: Successful response
+          content:
+            application/json:
+              schema:
+                type: string
   /gitlab:
     get:
       responses:
         2XX:
           description: Successful response
+          content:
+            application/json:
+              schema:
+                type: string
   /hello:
     get:
       responses:
@@ -81,11 +148,19 @@ paths:
       responses:
         2XX:
           description: Successful response
+          content:
+            application/json:
+              schema:
+                type: string
   /id/featured:
     get:
       responses:
         2XX:
           description: Successful response
+          content:
+            application/json:
+              schema:
+                type: string
   /module/{module-id}/monitor/{monitor-id}:
     post:
       summary: PostMonitor selects a monitor in a module.
@@ -103,6 +178,10 @@ paths:
       responses:
         2XX:
           description: Successful response
+          content:
+            application/json:
+              schema:
+                type: string
   /news-id/{newsID}:
     post:
       parameters:
@@ -119,16 +198,33 @@ paths:
       responses:
         "200":
           description: Successful response
+  /report:
+    get:
+      summary: GetReport returns a report with nested response types from two model packages.
+      responses:
+        2XX:
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelReport'
   /result:
     get:
       responses:
         2XX:
           description: Successful response
+          content:
+            application/json:
+              schema: {}
   /scoped:
     get:
       responses:
         2XX:
           description: Successful response
+          content:
+            application/json:
+              schema:
+                type: integer
   /status:
     head:
       responses:
@@ -139,3 +235,57 @@ paths:
       responses:
         2XX:
           description: Successful response
+          content:
+            application/json:
+              schema:
+                type: integer
+components:
+  schemas:
+    ModelProfile:
+      type: object
+      properties:
+        address:
+          $ref: '#/components/schemas/OtherAddress'
+        name:
+          type: string
+      required:
+        - address
+        - name
+    ModelReport:
+      type: object
+      properties:
+        detail:
+          $ref: '#/components/schemas/OtherDetailModelProfile'
+        optional:
+          anyOf:
+            - $ref: '#/components/schemas/OtherDetailString'
+            - type: "null"
+        owner:
+          $ref: '#/components/schemas/ModelProfile'
+      required:
+        - detail
+        - owner
+    OtherAddress:
+      type: object
+      properties:
+        city:
+          type: string
+        country:
+          type: string
+      required:
+        - city
+        - country
+    OtherDetailModelProfile:
+      type: object
+      properties:
+        Value:
+          $ref: '#/components/schemas/ModelProfile'
+      required:
+        - Value
+    OtherDetailString:
+      type: object
+      properties:
+        Value:
+          type: string
+      required:
+        - Value

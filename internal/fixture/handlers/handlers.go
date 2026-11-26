@@ -46,6 +46,29 @@ func GetFileIndex(files, index route.Fixed) string {
 	return "index"
 }
 
+// GetReport returns a report with nested response types from two model packages.
+func GetReport(report route.Fixed) first.Report {
+	owner := first.Profile{
+		Name:    "Ada",
+		Address: second.Address{City: "Berlin", Country: "DE"},
+	}
+	return first.Report{Owner: owner, Detail: second.Detail[first.Profile]{Value: owner}}
+}
+
+// GetAnonymous returns unnamed structs inline alongside a named package type.
+func GetAnonymous(anonymous route.Fixed) (response struct {
+	Profile  first.Profile `json:"profile"`
+	Metadata struct {
+		Source string `json:"source"`
+		Count  int    `json:"count"`
+	} `json:"metadata"`
+}) {
+	response.Profile = first.Profile{Name: "Ada", Address: second.Address{City: "Berlin", Country: "DE"}}
+	response.Metadata.Source = "fixture"
+	response.Metadata.Count = 1
+	return
+}
+
 func PostBody(body struct {
 	Left   first.ID
 	Right  second.ID

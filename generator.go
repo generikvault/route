@@ -23,6 +23,7 @@ type generationConfig struct {
 	getters, handlers []string
 	openAPI           bool
 	queryNames        map[string]bool
+	openAPIPrefixes   []openAPIPrefixRule
 }
 
 // Bindings selects packages containing value providers and ServeResult by
@@ -81,7 +82,11 @@ func QueryByName(name string) GenerateOption {
 
 // OpenAPI writes an OpenAPI 3.1 document named openapi.yaml alongside the
 // generated routing factory. It includes handler GoDoc, path parameters, and
-// parameters from [QueryByName]. Media types and body schemas are unspecified.
+// parameters from [QueryByName]. Handler return values are documented as
+// application/json, assuming ServeResult uses encoding/json. JSON field tags
+// and composite types are reflected in response schemas. Interfaces and custom
+// JSON marshalers have unconstrained schemas because their encoding is unknown.
+// Request body schemas and error responses are unspecified.
 //
 // A trailing path parameter is documented as a string with the
 // x-route-remainder extension. The base path also has an operation for an empty
@@ -90,6 +95,26 @@ func QueryByName(name string) GenerateOption {
 func OpenAPI() GenerateOption {
 	return func(cfg *generationConfig) error {
 		cfg.openAPI = true
+		return nil
+	}
+}
+
+// OpenAPIPackagePrefix overrides the package prefix of OpenAPI schema names.
+// The glob matches full Go import paths, with ** matching zero or more path
+// components. The first matching rule wins. A rule may match multiple packages.
+// Prefix must be ASCII PascalCase or empty to omit the package prefix.
+// Without a matching rule, the declared package name supplies the prefix.
+// Generated schema names must be unique; collisions are generation errors.
+// Prefixes and type names merge their longest overlap at name boundaries
+// (start, end, or before an uppercase letter), so OtherPart + PartFactory
+// becomes OtherPartFactory.
+func OpenAPIPackagePrefix(pattern, prefix string) GenerateOption {
+	return func(cfg *generationConfig) error {
+		rule, err := newOpenAPIPrefixRule(pattern, prefix)
+		if err != nil {
+			return err
+		}
+		cfg.openAPIPrefixes = append(cfg.openAPIPrefixes, rule)
 		return nil
 	}
 }
@@ -139,7 +164,7 @@ func Generate(options ...GenerateOption) error {
 	}
 	var specification []byte
 	if cfg.openAPI {
-		specification, err = emitOpenAPI(sources.ModuleName(), plan)
+		specification, err = emitOpenAPI(sources.ModuleName(), plan, cfg.openAPIPrefixes...)
 		if err != nil {
 			return fmt.Errorf("generate %s: %w", openAPIFile, err)
 		}

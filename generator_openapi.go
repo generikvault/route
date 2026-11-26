@@ -26,7 +26,12 @@ type openAPIOperation struct {
 }
 
 type openAPIResponse struct {
-	Description string `yaml:"description"`
+	Description string                      `yaml:"description"`
+	Content     map[string]openAPIMediaType `yaml:"content,omitempty"`
+}
+
+type openAPIMediaType struct {
+	Schema openAPISchema `yaml:"schema"`
 }
 
 type openAPIParameter struct {
@@ -38,31 +43,42 @@ type openAPIParameter struct {
 }
 
 type openAPISchema struct {
-	Type  string         `yaml:"type"`
-	Items *openAPISchema `yaml:"items,omitempty"`
+	Ref                  string                   `yaml:"$ref,omitempty"`
+	Type                 string                   `yaml:"type,omitempty"`
+	Format               string                   `yaml:"format,omitempty"`
+	Items                *openAPISchema           `yaml:"items,omitempty"`
+	Properties           map[string]openAPISchema `yaml:"properties,omitempty"`
+	Required             []string                 `yaml:"required,omitempty"`
+	AdditionalProperties *openAPISchema           `yaml:"additionalProperties,omitempty"`
+	AnyOf                []openAPISchema          `yaml:"anyOf,omitempty"`
 }
 
-func emitOpenAPI(name string, plan routingPlan) ([]byte, error) {
+func emitOpenAPI(name string, plan routingPlan, prefixes ...openAPIPrefixRule) ([]byte, error) {
 	paths := make(map[string]map[string]openAPIOperation)
 	pathNames := make(map[string][]string)
+	schemas := newJSONSchemas(prefixes...)
 	for _, handler := range plan.handlers {
-		if err := addOpenAPIRoute(paths, pathNames, handler, handler.remainder != ""); err != nil {
+		if err := addOpenAPIRoute(paths, pathNames, handler, handler.remainder != "", schemas); err != nil {
 			return nil, fmt.Errorf("%s: %w", handler.Function, err)
 		}
 	}
 	// Document the empty remainder when no operation owns the base path.
 	for _, handler := range plan.handlers {
 		if handler.remainder != "" {
-			if err := addOpenAPIRoute(paths, pathNames, handler, false); err != nil {
+			if err := addOpenAPIRoute(paths, pathNames, handler, false, schemas); err != nil {
 				return nil, fmt.Errorf("%s: %w", handler.Function, err)
 			}
 		}
 	}
 	document := struct {
-		OpenAPI string                                 `yaml:"openapi"`
-		Info    map[string]string                      `yaml:"info"`
-		Paths   map[string]map[string]openAPIOperation `yaml:"paths"`
-	}{"3.1.0", map[string]string{"title": name, "version": "0.0.0"}, paths}
+		OpenAPI    string                                 `yaml:"openapi"`
+		Info       map[string]string                      `yaml:"info"`
+		Paths      map[string]map[string]openAPIOperation `yaml:"paths"`
+		Components map[string]map[string]openAPISchema    `yaml:"components,omitempty"`
+	}{OpenAPI: "3.1.0", Info: map[string]string{"title": name, "version": "0.0.0"}, Paths: paths}
+	if len(schemas.definitions) != 0 {
+		document.Components = map[string]map[string]openAPISchema{"schemas": schemas.definitions}
+	}
 	var output bytes.Buffer
 	output.WriteString(openAPIHeader + "\n")
 	encoder := yaml.NewEncoder(&output)
@@ -76,7 +92,7 @@ func emitOpenAPI(name string, plan routingPlan) ([]byte, error) {
 	return output.Bytes(), nil
 }
 
-func addOpenAPIRoute(paths map[string]map[string]openAPIOperation, pathNames map[string][]string, handler handlerPlan, withRemainder bool) error {
+func addOpenAPIRoute(paths map[string]map[string]openAPIOperation, pathNames map[string][]string, handler handlerPlan, withRemainder bool, schemas *jsonSchemas) error {
 	segments := slices.Clone(handler.path)
 	parameters := slices.Clone(handler.pathParams)
 	if withRemainder {
@@ -127,9 +143,18 @@ func addOpenAPIRoute(paths map[string]map[string]openAPIOperation, pathNames map
 	if handler.result != nil {
 		status = "2XX"
 	}
+	response := openAPIResponse{Description: "Successful response"}
+	if handler.result != nil {
+		response.Content = map[string]openAPIMediaType{
+			"application/json": {Schema: schemas.schema(handler.result)},
+		}
+		if schemas.err != nil {
+			return schemas.err
+		}
+	}
 	op := openAPIOperation{
 		Summary:   doc.Synopsis(handler.Doc),
-		Responses: map[string]openAPIResponse{status: {Description: "Successful response"}},
+		Responses: map[string]openAPIResponse{status: response},
 	}
 	if prose := strings.TrimSpace(handler.Doc); prose != op.Summary {
 		op.Description = prose

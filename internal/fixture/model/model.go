@@ -3,12 +3,25 @@ package model
 import (
 	"context"
 	"errors"
+
+	other "github.com/generikvault/route/internal/fixture/other"
 )
 
 type ID int
 type Gitlab string
 type Probe int
 type Store struct{}
+
+type Report struct {
+	Owner    Profile               `json:"owner"`
+	Detail   other.Detail[Profile] `json:"detail"`
+	Optional *other.Detail[string] `json:"optional,omitempty"`
+}
+
+type Profile struct {
+	Name    string        `json:"name"`
+	Address other.Address `json:"address"`
+}
 
 var (
 	ErrGetter  = errors.New("getter failed")

@@ -40,6 +40,8 @@ func TestGeneratedRoutes(t *testing.T) {
 		{name: "file path remainder", method: "GET", path: "/files/a%2Fb/c", response: `["a/b","c"]`, status: 200, events: []string{"encode"}},
 		{name: "empty file path remainder", method: "GET", path: "/files", response: "null", status: 200, events: []string{"encode"}},
 		{name: "fixed before remainder", method: "GET", path: "/files/INDEX", response: `"index"`, status: 200, events: []string{"encode"}},
+		{name: "nested response from other packages", method: "GET", path: "/report", response: `{"owner":{"name":"Ada","address":{"city":"Berlin","country":"DE"}},"detail":{"Value":{"name":"Ada","address":{"city":"Berlin","country":"DE"}}}}`, status: 200, events: []string{"encode"}},
+		{name: "anonymous response and nested anonymous field", method: "GET", path: "/anonymous", response: `{"profile":{"name":"Ada","address":{"city":"Berlin","country":"DE"}},"metadata":{"source":"fixture","count":1}}`, status: 200, events: []string{"encode"}},
 		{name: "anonymous generic result", method: "POST", path: "/", body: `{"Left":4,"Right":2,"tag":"data","Nested":{"Value":6}}`, response: `{"Total":12}`, status: 200, events: []string{"generic body", "encode"}},
 		{name: "concrete before generic and type only", method: "PUT", path: "/", body: "12", response: "12", status: 200, events: []string{"concrete body", "encode"}},
 		{name: "typed query", method: "GET", path: "/filters?user-id=17&on=true&label=a&label=b", response: `"17:true:[a b]:true"`, status: 200, events: []string{"encode"}},

@@ -12,6 +12,7 @@ func main() {
 		routing.Handlers("./internal/fixture/handlers/**", "internal/fixture/handlers"),
 		routing.QueryByName("params"),
 		routing.OpenAPI(),
+		routing.OpenAPIPackagePrefix("**/other", "Other"),
 	); err != nil {
 		log.Fatal(err)
 	}

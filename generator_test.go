@@ -48,6 +48,69 @@ func TestGeneratedOpenAPIPath(t *testing.T) {
 	}
 }
 
+func TestGeneratedOpenAPINestedResponse(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("internal", "fixture", "api", openAPIFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec struct {
+		Paths      map[string]map[string]openAPIOperation `yaml:"paths"`
+		Components struct {
+			Schemas map[string]openAPISchema `yaml:"schemas"`
+		} `yaml:"components"`
+	}
+	if err := yaml.Unmarshal(content, &spec); err != nil {
+		t.Fatal(err)
+	}
+	resolve := func(schema openAPISchema) openAPISchema {
+		t.Helper()
+		name, ok := strings.CutPrefix(schema.Ref, "#/components/schemas/")
+		if !ok {
+			t.Fatalf("expected component reference, got %+v", schema)
+		}
+		definition, ok := spec.Components.Schemas[name]
+		if !ok || definition.Type != "object" {
+			t.Fatalf("missing object schema for %s: %+v", name, definition)
+		}
+		return definition
+	}
+	response := spec.Paths["/report"]["get"].Responses["2XX"].Content["application/json"].Schema
+	if response.Ref != "#/components/schemas/ModelReport" {
+		t.Errorf("unexpected report name: %s", response.Ref)
+	}
+	report := resolve(response)
+	owner := resolve(report.Properties["owner"])
+	address := resolve(owner.Properties["address"])
+	if report.Properties["owner"].Ref != "#/components/schemas/ModelProfile" || owner.Properties["address"].Ref != "#/components/schemas/OtherAddress" {
+		t.Errorf("unexpected package prefixes: %+v, %+v", report, owner)
+	}
+	if owner.Properties["name"].Type != "string" || address.Properties["city"].Type != "string" || address.Properties["country"].Type != "string" {
+		t.Errorf("unexpected profile or address schema: %+v, %+v", owner, address)
+	}
+	detail := resolve(report.Properties["detail"])
+	if detail.Properties["Value"].Ref != report.Properties["owner"].Ref {
+		t.Errorf("generic detail does not reuse the profile schema: %+v", detail)
+	}
+	optional := report.Properties["optional"]
+	if len(optional.AnyOf) != 2 || optional.AnyOf[1].Type != "null" {
+		t.Fatalf("unexpected optional detail: %+v", optional)
+	}
+	if detail := resolve(optional.AnyOf[0]); detail.Properties["Value"].Type != "string" {
+		t.Errorf("unexpected string detail: %+v", detail)
+	}
+	if strings.Join(report.Required, ",") != "detail,owner" {
+		t.Errorf("unexpected required report fields: %v", report.Required)
+	}
+	anonymous := spec.Paths["/anonymous"]["get"].Responses["2XX"].Content["application/json"].Schema
+	metadata := anonymous.Properties["metadata"]
+	if anonymous.Ref != "" || anonymous.Type != "object" || metadata.Ref != "" || metadata.Type != "object" || metadata.Properties["source"].Type != "string" || metadata.Properties["count"].Type != "integer" {
+		t.Errorf("anonymous structs must remain inline: %+v", anonymous)
+	}
+	if anonymous.Properties["profile"].Ref != report.Properties["owner"].Ref {
+		t.Errorf("anonymous response does not reuse the profile schema: %+v", anonymous)
+	}
+}
+
 func TestGeneratePreservesOutput(t *testing.T) {
 	dir := t.TempDir()
 	module, err := os.Getwd()
