@@ -3,35 +3,20 @@ package route
 import (
 	"fmt"
 	"go/token"
-	"os"
-	"slices"
 
-	"github.com/generikvault/route/internal/project"
-)
-
-const (
-	routePackage  = "github.com/generikvault/route"
-	routerPackage = routePackage + "/router"
-	generatorName = "route.Generate"
-	generatedFile = "route_generated.go"
+	"github.com/generikvault/route/internal/generator"
+	"github.com/generikvault/route/internal/openapi"
 )
 
 // GenerateOption configures source analysis and generated routing.
-type GenerateOption func(*generationConfig) error
-
-type generationConfig struct {
-	getters, handlers []string
-	openAPI           bool
-	queryNames        map[string]bool
-	openAPIPrefixes   []openAPIPrefixRule
-}
+type GenerateOption func(*generator.Config) error
 
 // Bindings selects packages containing value providers and ServeResult by
 // module-relative glob. See the package documentation for provider signatures
 // and path conventions.
 func Bindings(patterns ...string) GenerateOption {
-	return func(cfg *generationConfig) error {
-		cfg.getters = append(cfg.getters, patterns...)
+	return func(cfg *generator.Config) error {
+		cfg.Bindings = append(cfg.Bindings, patterns...)
 		return nil
 	}
 }
@@ -49,8 +34,8 @@ func Bindings(patterns ...string) GenerateOption {
 // from the current request. A method's receiver is bound before its arguments.
 // An unnamed receiver or one named _ uses the name "receiver" for matching.
 func Handlers(patterns ...string) GenerateOption {
-	return func(cfg *generationConfig) error {
-		cfg.handlers = append(cfg.handlers, patterns...)
+	return func(cfg *generator.Config) error {
+		cfg.Handlers = append(cfg.Handlers, patterns...)
 		return nil
 	}
 }
@@ -68,14 +53,14 @@ func Handlers(patterns ...string) GenerateOption {
 // order. Repeated values for a scalar or pointer, and invalid conversions,
 // produce binding errors.
 func QueryByName(name string) GenerateOption {
-	return func(cfg *generationConfig) error {
+	return func(cfg *generator.Config) error {
 		if !token.IsIdentifier(name) || name == "_" {
 			return fmt.Errorf("invalid binding argument %q", name)
 		}
-		if cfg.queryNames[name] {
+		if cfg.QueryNames[name] {
 			return fmt.Errorf("duplicate binding for argument %q", name)
 		}
-		cfg.queryNames[name] = true
+		cfg.QueryNames[name] = true
 		return nil
 	}
 }
@@ -109,8 +94,8 @@ func QueryByName(name string) GenerateOption {
 // remainder unless that method already has an operation there. Generation
 // reports overlaps when routes require the same method and OpenAPI path template.
 func OpenAPI() GenerateOption {
-	return func(cfg *generationConfig) error {
-		cfg.openAPI = true
+	return func(cfg *generator.Config) error {
+		cfg.OpenAPI = true
 		return nil
 	}
 }
@@ -125,12 +110,12 @@ func OpenAPI() GenerateOption {
 // (start, end, or before an uppercase letter), so OtherPart + PartFactory
 // becomes OtherPartFactory.
 func OpenAPIPackagePrefix(pattern, prefix string) GenerateOption {
-	return func(cfg *generationConfig) error {
-		rule, err := newOpenAPIPrefixRule(pattern, prefix)
+	return func(cfg *generator.Config) error {
+		rule, err := openapi.NewPrefixRule(pattern, prefix)
 		if err != nil {
 			return err
 		}
-		cfg.openAPIPrefixes = append(cfg.openAPIPrefixes, rule)
+		cfg.OpenAPIPrefixes = append(cfg.OpenAPIPrefixes, rule)
 		return nil
 	}
 }
@@ -149,7 +134,7 @@ func OpenAPIPackagePrefix(pattern, prefix string) GenerateOption {
 // Generate validates the destination package before replacing route_generated.go
 // and skips the write when the content is unchanged.
 func Generate(options ...GenerateOption) error {
-	cfg := generationConfig{queryNames: make(map[string]bool)}
+	cfg := generator.Config{QueryNames: make(map[string]bool)}
 	for _, option := range options {
 		if option == nil {
 			return fmt.Errorf("nil generation option")
@@ -158,49 +143,5 @@ func Generate(options ...GenerateOption) error {
 			return err
 		}
 	}
-	if len(cfg.handlers) == 0 {
-		return fmt.Errorf("configure at least one handler package with Handlers")
-	}
-	dir, err := os.Getwd()
-	if err != nil {
-		return err
-	}
-	patterns := append(slices.Clone(cfg.handlers), cfg.getters...)
-	sources, err := project.Load(dir, patterns, project.LoadOptions{
-		Imports:         []string{"context", "net/http"},
-		GeneratedGoFile: generatedFile,
-		Generator:       generatorName,
-	})
-	if err != nil {
-		return err
-	}
-	plan, err := planRoutes(sources, cfg)
-	if err != nil {
-		return err
-	}
-	var specification []byte
-	if cfg.openAPI {
-		specification, err = emitOpenAPI(sources.ModuleName(), plan, cfg.openAPIPrefixes...)
-		if err != nil {
-			return fmt.Errorf("generate %s: %w", openAPIFile, err)
-		}
-		if err := sources.CheckGenerated(openAPIFile, openAPIHeader, generatorName); err != nil {
-			return err
-		}
-	}
-	file, err := sources.NewGoFile()
-	if err != nil {
-		return err
-	}
-	content, err := emitRoutes(file, plan)
-	if err != nil {
-		return err
-	}
-	if err := sources.WriteGoFile(content); err != nil {
-		return err
-	}
-	if cfg.openAPI {
-		return sources.WriteFile(openAPIFile, specification)
-	}
-	return nil
+	return generator.Generate(cfg)
 }

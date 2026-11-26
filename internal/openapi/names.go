@@ -1,4 +1,4 @@
-package route
+package openapi
 
 import (
 	"fmt"
@@ -11,13 +11,15 @@ import (
 	"github.com/ettle/strcase"
 )
 
-type openAPIPrefixRule struct {
+// PrefixRule overrides the schema prefix for matching Go import paths.
+type PrefixRule struct {
 	parts  []string
 	prefix string
 }
 
-func newOpenAPIPrefixRule(pattern, prefix string) (openAPIPrefixRule, error) {
-	rule := openAPIPrefixRule{parts: strings.Split(pattern, "/"), prefix: prefix}
+// NewPrefixRule validates an import-path glob and schema prefix.
+func NewPrefixRule(pattern, prefix string) (PrefixRule, error) {
+	rule := PrefixRule{parts: strings.Split(pattern, "/"), prefix: prefix}
 	for _, part := range rule.parts {
 		if part == "" || part == "." || part == ".." || strings.Contains(part, `\`) {
 			return rule, fmt.Errorf("OpenAPIPackagePrefix: invalid import-path glob %q", pattern)
@@ -32,7 +34,7 @@ func newOpenAPIPrefixRule(pattern, prefix string) (openAPIPrefixRule, error) {
 	return rule, nil
 }
 
-func (r openAPIPrefixRule) matches(importPath string) bool {
+func (r PrefixRule) matches(importPath string) bool {
 	parts := strings.Split(importPath, "/")
 	type position struct{ pattern, path int }
 	seen := make(map[position]bool)

@@ -1,4 +1,4 @@
-package route
+package openapi
 
 import (
 	"go/ast"
@@ -153,10 +153,10 @@ func TestGeneratedOpenAPIResponses(t *testing.T) {
 	if value == nil { w.WriteHeader(http.StatusNoContent); return }
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(value)`)
-	content, err := emitOpenAPI("test", routingPlan{serveResult: source.Func, serveSource: source, handlers: []handlerPlan{
-		{method: "GET", path: []string{"object"}, result: pkg.Scope().Lookup("Object").Type()},
-		{method: "GET", path: []string{"empty"}},
-	}})
+	content, err := Emit("test", []Handler{
+		{Method: "GET", Path: []string{"object"}, Result: pkg.Scope().Lookup("Object").Type()},
+		{Method: "GET", Path: []string{"empty"}},
+	}, source)
 	if err != nil {
 		t.Fatal(err)
 	}

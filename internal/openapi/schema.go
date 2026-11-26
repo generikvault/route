@@ -1,4 +1,4 @@
-package route
+package openapi
 
 import (
 	"go/types"
@@ -14,11 +14,11 @@ type jsonSchemas struct {
 	names       map[types.Type]string
 	definitions map[string]openAPISchema
 	owners      map[string]types.Type
-	prefixes    []openAPIPrefixRule
+	prefixes    []PrefixRule
 	err         error
 }
 
-func newJSONSchemas(prefixes ...openAPIPrefixRule) *jsonSchemas {
+func newJSONSchemas(prefixes ...PrefixRule) *jsonSchemas {
 	return &jsonSchemas{
 		names: make(map[types.Type]string), definitions: make(map[string]openAPISchema),
 		owners: make(map[string]types.Type), prefixes: prefixes,
@@ -104,7 +104,9 @@ func hasMarshalMethod(typ types.Type, name string) bool {
 		return false
 	}
 	sig := method.Signature()
-	return matchesSignature(sig, nil, []types.Type{types.NewSlice(types.Typ[types.Byte]), errorType})
+	return !sig.Variadic() && sig.TypeParams().Len() == 0 && sig.Params().Len() == 0 &&
+		sig.Results().Len() == 2 && types.Identical(sig.Results().At(0).Type(), types.NewSlice(types.Typ[types.Byte])) &&
+		types.Identical(sig.Results().At(1).Type(), errorType)
 }
 
 type jsonSchemaField struct {

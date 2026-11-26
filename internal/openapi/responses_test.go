@@ -1,4 +1,4 @@
-package route
+package openapi
 
 import (
 	"go/ast"
@@ -152,10 +152,10 @@ func TestServeResultBranchResponses(t *testing.T) {
 		t.Fatalf("incorrect branch responses: %+v", responses)
 	}
 
-	content, err := emitOpenAPI("test", routingPlan{serveResult: source.Func, serveSource: source, handlers: []handlerPlan{
-		{method: "GET", path: []string{"one"}, result: stringType},
-		{method: "POST", path: []string{"two"}, result: types.Typ[types.Int]},
-	}})
+	content, err := Emit("test", []Handler{
+		{Method: "GET", Path: []string{"one"}, Result: stringType},
+		{Method: "POST", Path: []string{"two"}, Result: types.Typ[types.Int]},
+	}, source)
 	if err != nil {
 		t.Fatal(err)
 	}

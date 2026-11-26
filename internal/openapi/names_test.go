@@ -1,4 +1,4 @@
-package route
+package openapi
 
 import (
 	"go/token"
@@ -12,15 +12,19 @@ func testSchemaType(importPath, packageName, typeName string) types.Type {
 	return types.NewNamed(types.NewTypeName(token.NoPos, pkg, typeName, nil), types.NewStruct(nil, nil), nil)
 }
 
-func testPrefixRules(t *testing.T, options ...GenerateOption) []openAPIPrefixRule {
+type testPrefixRule struct{ pattern, prefix string }
+
+func testPrefixRules(t *testing.T, rules ...testPrefixRule) []PrefixRule {
 	t.Helper()
-	var cfg generationConfig
-	for _, option := range options {
-		if err := option(&cfg); err != nil {
+	var result []PrefixRule
+	for _, rule := range rules {
+		parsed, err := NewPrefixRule(rule.pattern, rule.prefix)
+		if err != nil {
 			t.Fatal(err)
 		}
+		result = append(result, parsed)
 	}
-	return cfg.openAPIPrefixes
+	return result
 }
 
 func TestOpenAPIPackagePrefixGlob(t *testing.T) {
@@ -41,7 +45,7 @@ func TestOpenAPIPackagePrefixGlob(t *testing.T) {
 		{"**", "time", true},
 	} {
 		t.Run(tt.pattern+"/"+tt.importPath, func(t *testing.T) {
-			rules := testPrefixRules(t, OpenAPIPackagePrefix(tt.pattern, "Example"))
+			rules := testPrefixRules(t, testPrefixRule{tt.pattern, "Example"})
 			if got := rules[0].matches(tt.importPath); got != tt.want {
 				t.Errorf("match = %t, want %t", got, tt.want)
 			}
@@ -52,8 +56,7 @@ func TestOpenAPIPackagePrefixGlob(t *testing.T) {
 		{"a//b", "Model"}, {"**/[", "Model"}, {`a\b`, "Model"},
 		{"**", "model"}, {"**", "Model.Name"}, {"**", "Model_Name"}, {"**", "1Model"},
 	} {
-		var cfg generationConfig
-		if err := OpenAPIPackagePrefix(tt.pattern, tt.prefix)(&cfg); err == nil {
+		if _, err := NewPrefixRule(tt.pattern, tt.prefix); err == nil {
 			t.Errorf("accepted invalid rule %q -> %q", tt.pattern, tt.prefix)
 		}
 	}
@@ -77,12 +80,12 @@ func TestOpenAPISchemaNames(t *testing.T) {
 	}
 	typ := testSchemaType("example.com/app/other", "model", "Profile")
 	for _, tt := range []struct {
-		options []GenerateOption
+		options []testPrefixRule
 		want    string
 	}{
-		{[]GenerateOption{OpenAPIPackagePrefix("**/other", "Other"), OpenAPIPackagePrefix("**", "Fallback")}, "OtherProfile"},
-		{[]GenerateOption{OpenAPIPackagePrefix("**", "Fallback"), OpenAPIPackagePrefix("**/other", "Other")}, "FallbackProfile"},
-		{[]GenerateOption{OpenAPIPackagePrefix("**/other", "")}, "Profile"},
+		{[]testPrefixRule{testPrefixRule{"**/other", "Other"}, testPrefixRule{"**", "Fallback"}}, "OtherProfile"},
+		{[]testPrefixRule{testPrefixRule{"**", "Fallback"}, testPrefixRule{"**/other", "Other"}}, "FallbackProfile"},
+		{[]testPrefixRule{testPrefixRule{"**/other", ""}}, "Profile"},
 	} {
 		s := newJSONSchemas(testPrefixRules(t, tt.options...)...)
 		if got := s.schema(typ).Ref; s.err != nil || got != "#/components/schemas/"+tt.want {
@@ -132,7 +135,7 @@ func TestOpenAPISchemaPrefixOverlap(t *testing.T) {
 				}
 				s := newJSONSchemas()
 				if configured {
-					s = newJSONSchemas(testPrefixRules(t, OpenAPIPackagePrefix("**", tt.prefix))...)
+					s = newJSONSchemas(testPrefixRules(t, testPrefixRule{"**", tt.prefix})...)
 				}
 				ref := s.schema(testSchemaType("example.com/package", tt.prefix, tt.typ))
 				if s.err != nil || ref.Ref != "#/components/schemas/"+tt.want {
@@ -157,12 +160,12 @@ func TestOpenAPISchemaNameCollisions(t *testing.T) {
 			t.Errorf("missing %q in %v", want, s.err)
 		}
 	}
-	s = newJSONSchemas(testPrefixRules(t, OpenAPIPackagePrefix("**/left/**", "Left"), OpenAPIPackagePrefix("**/model", "Model"))...)
+	s = newJSONSchemas(testPrefixRules(t, testPrefixRule{"**/left/**", "Left"}, testPrefixRule{"**/model", "Model"})...)
 	if s.schema(left).Ref != "#/components/schemas/LeftProfile" || s.schema(right).Ref != "#/components/schemas/ModelProfile" || s.err != nil {
 		t.Fatalf("explicit prefixes did not resolve collision: %v", s.err)
 	}
 	// A shared glob and prefix is valid when the final type names differ.
-	s = newJSONSchemas(testPrefixRules(t, OpenAPIPackagePrefix("**/model", "Shared"))...)
+	s = newJSONSchemas(testPrefixRules(t, testPrefixRule{"**/model", "Shared"})...)
 	s.schema(left)
 	s.schema(testSchemaType("example.com/right/model", "model", "Report"))
 	if s.err != nil {
@@ -180,7 +183,7 @@ func TestOpenAPISchemaNameCollisions(t *testing.T) {
 	if s.err == nil {
 		t.Fatal("stutter collision was silently resolved")
 	}
-	s = newJSONSchemas(testPrefixRules(t, OpenAPIPackagePrefix("**", "OtherPart"))...)
+	s = newJSONSchemas(testPrefixRules(t, testPrefixRule{"**", "OtherPart"})...)
 	s.schema(testSchemaType("example.com/left", "left", "PartFactory"))
 	s.schema(testSchemaType("example.com/right", "right", "OtherPartFactory"))
 	if s.err == nil || !strings.Contains(s.err.Error(), "OtherPartFactory") {
