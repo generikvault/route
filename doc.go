@@ -37,8 +37,7 @@
 // Literal segments can be combined, as in "Path: probe-api/v1". The
 // {argname} placeholder contributes the handler argument name in kebab case.
 // A placeholder such as {id} passes one decoded segment to a string input named
-// id. OpenAPI names these parameters using the handler argument and provider
-// input names in kebab case, for example module-id.
+// id.
 //
 // A final placeholder such as {tail...} passes zero or more decoded segments
 // to a []string input named tail. The provider must make the last path
@@ -58,7 +57,8 @@
 // stored in any can be encoded, for example as JSON null. ServeResult also
 // handles serialization and write errors.
 //
-// On success, a nil result leaves the response empty. Without ServeResult,
+// ServeResult determines the response for a nil result as well, for example by
+// explicitly writing http.StatusNoContent. Without ServeResult,
 // a successful handler without a value produces an empty HTTP 200 response
 // and an error produces HTTP 500 with the error's message.
 //

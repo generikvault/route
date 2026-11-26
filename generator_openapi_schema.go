@@ -72,6 +72,9 @@ func (s *jsonSchemas) schema(typ types.Type) openAPISchema {
 	case *types.Pointer:
 		return nullableSchema(s.schema(typ.Elem()))
 	case *types.Basic:
+		if typ.Kind() == types.UntypedNil {
+			return openAPISchema{Type: "null"}
+		}
 		if typ.Info()&(types.IsString|types.IsBoolean|types.IsInteger|types.IsFloat) != 0 {
 			return scalarSchema(typ.Kind())
 		}

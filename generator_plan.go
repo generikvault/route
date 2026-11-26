@@ -77,6 +77,7 @@ type handlerPlan struct {
 type routingPlan struct {
 	handlers    []handlerPlan
 	serveResult *types.Func
+	serveSource project.Function
 }
 
 var (
@@ -115,6 +116,7 @@ func planRoutes(p *project.Project, cfg generationConfig) (routingPlan, error) {
 		}
 	}
 	plan.serveResult = serveResult.Func
+	plan.serveSource = serveResult
 	paths := make(map[string]project.Function)
 	used := make(map[string]bool)
 	for decl := range p.Functions(project.InPackages(cfg.handlers...), project.Exported) {

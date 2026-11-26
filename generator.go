@@ -82,11 +82,27 @@ func QueryByName(name string) GenerateOption {
 
 // OpenAPI writes an OpenAPI 3.1 document named openapi.yaml alongside the
 // generated routing factory. It includes handler GoDoc, path parameters, and
-// parameters from [QueryByName]. Handler return values are documented as
-// application/json, assuming ServeResult uses encoding/json. JSON field tags
-// and composite types are reflected in response schemas. Interfaces and custom
+// parameters from [QueryByName]. Response status codes, media types and bodies
+// are inferred from ServeResult's source. JSON schemas use the handler result
+// type or the concrete value encoded in a response branch. Interfaces and custom
 // JSON marshalers have unconstrained schemas because their encoding is unknown.
-// Request body schemas and error responses are unspecified.
+// Shared error responses are referenced from components.responses. Request body
+// schemas are unspecified.
+//
+// ServeResult is limited to declarations, assignments, if/else and early returns.
+// Check run's error before using its result. Write responses directly, without
+// writer aliases or custom response helpers. Unsupported constructs fail
+// generation with a source location. These restrictions apply only with OpenAPI.
+//
+// Set a constant Content-Type before writing a final status or body. Without
+// WriteHeader the status is 200; empty responses need no Content-Type.
+// JSON bodies use json.Marshal followed by w.Write, or json.NewEncoder(w).Encode.
+// Raw bodies use w.Write, io.WriteString or fmt.Fprint/Fprintf/Fprintln.
+// http.Error supplies its own text content type and the specified status.
+// Write each body once; errors after committing the response may be logged.
+//
+// Path parameters use the handler argument and provider input names in kebab
+// case, for example module-id.
 //
 // A trailing path parameter is documented as a string with the
 // x-route-remainder extension. The base path also has an operation for an empty

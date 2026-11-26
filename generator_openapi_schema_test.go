@@ -148,7 +148,12 @@ func TestJSONStructSchemas(t *testing.T) {
 func TestGeneratedOpenAPIResponses(t *testing.T) {
 	// Exercise serialization through emitOpenAPI as well as schema inference.
 	pkg := schemaTestPackage(t)
-	content, err := emitOpenAPI("test", routingPlan{handlers: []handlerPlan{
+	source := responseTestFunction(t, `value, err := run()
+	if err != nil { http.Error(w, err.Error(), http.StatusBadRequest); return }
+	if value == nil { w.WriteHeader(http.StatusNoContent); return }
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(value)`)
+	content, err := emitOpenAPI("test", routingPlan{serveResult: source.Func, serveSource: source, handlers: []handlerPlan{
 		{method: "GET", path: []string{"object"}, result: pkg.Scope().Lookup("Object").Type()},
 		{method: "GET", path: []string{"empty"}},
 	}})
@@ -164,11 +169,11 @@ func TestGeneratedOpenAPIResponses(t *testing.T) {
 	if err := yaml.Unmarshal(content, &spec); err != nil {
 		t.Fatal(err)
 	}
-	response := spec.Paths["/object"]["get"].Responses["2XX"]
+	response := spec.Paths["/object"]["get"].Responses["200"]
 	if response.Content["application/json"].Schema.Ref == "" || len(spec.Components.Schemas) != 1 {
 		t.Errorf("missing JSON response or component: %s", content)
 	}
-	if response := spec.Paths["/empty"]["get"].Responses["200"]; response.Description == "" || len(response.Content) != 0 {
+	if response := spec.Paths["/empty"]["get"].Responses["204"]; response.Description == "" || len(response.Content) != 0 {
 		t.Errorf("unexpected empty response: %+v", response)
 	}
 }

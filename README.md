@@ -85,10 +85,56 @@ Add `route.QueryByName("params")` to bind a handler's `params` struct from
 the URL query. Add `route.OpenAPI()` to generate `openapi.yaml` alongside
 `route_generated.go`.
 
-OpenAPI documents handler return values as `application/json`, assuming
-`ServeResult` uses `encoding/json`. Response schemas include JSON field tags,
-optional fields, and nested types. Interfaces and custom JSON marshalers have
-unconstrained schemas; request bodies and error responses are unspecified.
+OpenAPI scans `ServeResult` to determine response status codes, media types,
+and body schemas. JSON schemas include JSON field tags, optional fields, and
+nested types. Interfaces and custom JSON marshalers have unconstrained schemas;
+request bodies are unspecified.
+
+Use explicit, constant content types and statically known status codes. For example:
+
+```go
+func ServeResult(w http.ResponseWriter, r *http.Request, run func() (any, error)) {
+    value, err := run()
+    if err != nil {
+        http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+        return
+    }
+    if value == nil {
+        w.WriteHeader(http.StatusNoContent)
+        return
+    }
+    data, err := json.Marshal(value)
+    if err != nil {
+        http.Error(w, "encoding failed", http.StatusInternalServerError)
+        return
+    }
+    w.Header().Set("Content-Type", "application/json")
+    if _, err := w.Write(data); err != nil {
+        log.Printf("writing response: %v", err)
+    }
+}
+```
+
+This documents `200` JSON responses, empty `204` responses where the handler
+can return a nil interface, and `422`/`500` text errors. `204` is a choice made
+by this `ServeResult`, not a generator default. A typed nil boxed in `any`
+still reaches JSON encoding. Identical error responses live in
+`components.responses`; operations reference them automatically with `$ref`.
+No error declarations are needed on individual handlers.
+
+Response analysis supports local declarations, assignments, `if`/`else`, and
+early returns. Check `run()`'s error and handle the failure before using its
+result, including a `value == nil` check. Ignoring that error fails generation.
+Write responses directly in `ServeResult`; custom response
+helpers, writer aliases, loops, `switch`, `defer`, and goroutines are unsupported.
+Use nested `if` statements for unknown `&&`/`||` conditions.
+Supported body writes are `json.Marshal` plus `w.Write` (optionally appending
+a newline), `json.NewEncoder(w).Encode`, raw `w.Write`, `io.WriteString`, and
+`fmt.Fprint`/`Fprintf`/`Fprintln`. JSON writes require `application/json` or
+a `+json` content type; raw writes require a non-JSON type. `http.Error` supplies
+its own text content type. Write each body once and log errors after committing
+the response. Unsupported patterns fail generation with a source location.
+These restrictions apply only with `route.OpenAPI()` enabled.
 
 Named schema components use PascalCase package prefixes, such as `ModelProfile`.
 The longest overlap between the end of a package prefix and the start of a type

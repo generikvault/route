@@ -17,6 +17,9 @@ type Function struct {
 	Func     *types.Func
 	Position token.Position
 	Doc      string
+	Decl     *ast.FuncDecl
+	Info     *types.Info
+	FileSet  *token.FileSet
 	patterns map[string]bool
 }
 
@@ -69,11 +72,15 @@ func (p *Project) Functions(filters ...Filter) iter.Seq[Function] {
 
 func packageFunctions(pkg *packages.Package, patterns map[string]bool) []Function {
 	docs := make(map[*types.Func]string)
+	decls := make(map[*types.Func]*ast.FuncDecl)
 	for _, file := range pkg.Syntax {
 		for _, node := range file.Decls {
-			if decl, ok := node.(*ast.FuncDecl); ok && decl.Doc != nil {
+			if decl, ok := node.(*ast.FuncDecl); ok {
 				if fn, ok := pkg.TypesInfo.Defs[decl.Name].(*types.Func); ok {
-					docs[fn] = decl.Doc.Text()
+					decls[fn] = decl
+					if decl.Doc != nil {
+						docs[fn] = decl.Doc.Text()
+					}
 				}
 			}
 		}
@@ -82,6 +89,7 @@ func packageFunctions(pkg *packages.Package, patterns map[string]bool) []Functio
 	add := func(fn *types.Func) {
 		functions = append(functions, Function{
 			Func: fn, Position: pkg.Fset.Position(fn.Pos()), Doc: docs[fn], patterns: patterns,
+			Decl: decls[fn], Info: pkg.TypesInfo, FileSet: pkg.Fset,
 		})
 	}
 	scope := pkg.Types.Scope()

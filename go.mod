@@ -1,6 +1,6 @@
 module github.com/generikvault/route
 
-go 1.23
+go 1.27
 
 require (
 	github.com/ettle/strcase v0.2.0

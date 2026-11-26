@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"go/doc"
 	"go/types"
+	"maps"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -26,7 +29,8 @@ type openAPIOperation struct {
 }
 
 type openAPIResponse struct {
-	Description string                      `yaml:"description"`
+	Ref         string                      `yaml:"$ref,omitempty"`
+	Description string                      `yaml:"description,omitempty"`
 	Content     map[string]openAPIMediaType `yaml:"content,omitempty"`
 }
 
@@ -57,15 +61,57 @@ func emitOpenAPI(name string, plan routingPlan, prefixes ...openAPIPrefixRule) (
 	paths := make(map[string]map[string]openAPIOperation)
 	pathNames := make(map[string][]string)
 	schemas := newJSONSchemas(prefixes...)
-	for _, handler := range plan.handlers {
-		if err := addOpenAPIRoute(paths, pathNames, handler, handler.remainder != "", schemas); err != nil {
+	responses := make(map[string]openAPIResponse)
+	handlerResponses := make([]map[string]openAPIResponse, len(plan.handlers))
+	for i, handler := range plan.handlers {
+		var err error
+		if plan.serveResult != nil {
+			handlerResponses[i], err = serveResponses(plan.serveSource, handler.result, schemas)
+		} else if handler.result != nil {
+			err = fmt.Errorf("value-returning handler requires ServeResult source for OpenAPI")
+		} else {
+			// These are the generated adapter's actual responses without ServeResult.
+			handlerResponses[i] = map[string]openAPIResponse{
+				"200": {Description: "OK"},
+				"500": {Description: "Internal Server Error", Content: map[string]openAPIMediaType{
+					"text/plain; charset=utf-8": {Schema: openAPISchema{Type: "string"}},
+				}},
+			}
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", handler.Function, err)
+		}
+		if handler.method == http.MethodHead {
+			for status, response := range handlerResponses[i] {
+				response.Content = nil
+				handlerResponses[i][status] = response
+			}
+		}
+		// Reuse error definitions, leaving handler-specific success schemas inline.
+		for _, status := range slices.Sorted(maps.Keys(handlerResponses[i])) {
+			if status[0] != '4' && status[0] != '5' {
+				continue
+			}
+			response := handlerResponses[i][status]
+			name := "Error" + status
+			for suffix := 2; ; suffix++ {
+				previous, exists := responses[name]
+				if !exists || reflect.DeepEqual(previous, response) {
+					break
+				}
+				name = "Error" + status + "_" + strconv.Itoa(suffix)
+			}
+			responses[name] = response
+			handlerResponses[i][status] = openAPIResponse{Ref: "#/components/responses/" + name}
+		}
+		if err := addOpenAPIRoute(paths, pathNames, handler, handler.remainder != "", handlerResponses[i]); err != nil {
 			return nil, fmt.Errorf("%s: %w", handler.Function, err)
 		}
 	}
 	// Document the empty remainder when no operation owns the base path.
-	for _, handler := range plan.handlers {
+	for i, handler := range plan.handlers {
 		if handler.remainder != "" {
-			if err := addOpenAPIRoute(paths, pathNames, handler, false, schemas); err != nil {
+			if err := addOpenAPIRoute(paths, pathNames, handler, false, handlerResponses[i]); err != nil {
 				return nil, fmt.Errorf("%s: %w", handler.Function, err)
 			}
 		}
@@ -74,11 +120,15 @@ func emitOpenAPI(name string, plan routingPlan, prefixes ...openAPIPrefixRule) (
 		OpenAPI    string                                 `yaml:"openapi"`
 		Info       map[string]string                      `yaml:"info"`
 		Paths      map[string]map[string]openAPIOperation `yaml:"paths"`
-		Components map[string]map[string]openAPISchema    `yaml:"components,omitempty"`
+		Components struct {
+			Schemas   map[string]openAPISchema   `yaml:"schemas,omitempty"`
+			Responses map[string]openAPIResponse `yaml:"responses,omitempty"`
+		} `yaml:"components,omitempty"`
 	}{OpenAPI: "3.1.0", Info: map[string]string{"title": name, "version": "0.0.0"}, Paths: paths}
 	if len(schemas.definitions) != 0 {
-		document.Components = map[string]map[string]openAPISchema{"schemas": schemas.definitions}
+		document.Components.Schemas = schemas.definitions
 	}
+	document.Components.Responses = responses
 	var output bytes.Buffer
 	output.WriteString(openAPIHeader + "\n")
 	encoder := yaml.NewEncoder(&output)
@@ -92,7 +142,7 @@ func emitOpenAPI(name string, plan routingPlan, prefixes ...openAPIPrefixRule) (
 	return output.Bytes(), nil
 }
 
-func addOpenAPIRoute(paths map[string]map[string]openAPIOperation, pathNames map[string][]string, handler handlerPlan, withRemainder bool, schemas *jsonSchemas) error {
+func addOpenAPIRoute(paths map[string]map[string]openAPIOperation, pathNames map[string][]string, handler handlerPlan, withRemainder bool, responses map[string]openAPIResponse) error {
 	segments := slices.Clone(handler.path)
 	parameters := slices.Clone(handler.pathParams)
 	if withRemainder {
@@ -139,22 +189,9 @@ func addOpenAPIRoute(paths map[string]map[string]openAPIOperation, pathNames map
 		}
 		return fmt.Errorf("overlapping %s routes for OpenAPI path %s", handler.method, path)
 	}
-	status := "200"
-	if handler.result != nil {
-		status = "2XX"
-	}
-	response := openAPIResponse{Description: "Successful response"}
-	if handler.result != nil {
-		response.Content = map[string]openAPIMediaType{
-			"application/json": {Schema: schemas.schema(handler.result)},
-		}
-		if schemas.err != nil {
-			return schemas.err
-		}
-	}
 	op := openAPIOperation{
 		Summary:   doc.Synopsis(handler.Doc),
-		Responses: map[string]openAPIResponse{status: response},
+		Responses: responses,
 	}
 	if prose := strings.TrimSpace(handler.Doc); prose != op.Summary {
 		op.Description = prose

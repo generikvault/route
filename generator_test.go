@@ -74,7 +74,7 @@ func TestGeneratedOpenAPINestedResponse(t *testing.T) {
 		}
 		return definition
 	}
-	response := spec.Paths["/report"]["get"].Responses["2XX"].Content["application/json"].Schema
+	response := spec.Paths["/report"]["get"].Responses["200"].Content["application/json"].Schema
 	if response.Ref != "#/components/schemas/ModelReport" {
 		t.Errorf("unexpected report name: %s", response.Ref)
 	}
@@ -101,7 +101,7 @@ func TestGeneratedOpenAPINestedResponse(t *testing.T) {
 	if strings.Join(report.Required, ",") != "detail,owner" {
 		t.Errorf("unexpected required report fields: %v", report.Required)
 	}
-	anonymous := spec.Paths["/anonymous"]["get"].Responses["2XX"].Content["application/json"].Schema
+	anonymous := spec.Paths["/anonymous"]["get"].Responses["200"].Content["application/json"].Schema
 	metadata := anonymous.Properties["metadata"]
 	if anonymous.Ref != "" || anonymous.Type != "object" || metadata.Ref != "" || metadata.Type != "object" || metadata.Properties["source"].Type != "string" || metadata.Properties["count"].Type != "integer" {
 		t.Errorf("anonymous structs must remain inline: %+v", anonymous)

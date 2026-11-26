@@ -30,10 +30,10 @@ func TestGeneratedRoutes(t *testing.T) {
 		events                             []string
 		parseInput                         string
 	}{
-		{name: "named path", method: "POST", path: "/news-id/42", status: 200, newsID: 42},
+		{name: "named path", method: "POST", path: "/news-id/42", status: 204, newsID: 42},
 		{name: "GoDoc path", method: "POST", path: "/module/12/monitor/34", status: 200, response: `"12/34"`, events: []string{"encode"}},
-		{name: "fixed marker and no result", method: "GET", path: "/HELLO", status: 200},
-		{name: "nil result", method: "GET", path: "/result", status: 200},
+		{name: "fixed marker and no result", method: "GET", path: "/HELLO", status: 204},
+		{name: "nil result", method: "GET", path: "/result", status: 204},
 		{name: "getter path", method: "GET", path: "/gitlab", response: `"event"`, status: 200, events: []string{"encode"}},
 		{name: "escaped slash", method: "GET", path: "/id/a%2Fb", response: `"a/b"`, status: 200, events: []string{"encode"}},
 		{name: "fixed precedence", method: "GET", path: "/id/FEATURED", response: `"fixed"`, status: 200, events: []string{"encode"}},
@@ -50,10 +50,10 @@ func TestGeneratedRoutes(t *testing.T) {
 		{name: "query conversion", method: "GET", path: "/filters?user-id=x", status: 422, events: []string{"error"}, parseInput: "x"},
 		{name: "query required", method: "GET", path: "/filters", status: 422, events: []string{"error"}},
 		{name: "query repeated scalar", method: "GET", path: "/filters?user-id=1&on=true&on=false", status: 422, events: []string{"error"}},
-		{name: "receiver", method: "DELETE", path: "/remove", status: 200, events: []string{"service", "receiver"}},
+		{name: "receiver", method: "DELETE", path: "/remove", status: 204, events: []string{"service", "receiver"}},
 		{name: "GET with scoped provider", method: "GET", path: "/scoped", status: 200, response: "42", events: []string{"open probe", "handler", "close probe", "encode"}},
 		{name: "HEAD on a GET-only route", method: "HEAD", path: "/scoped", status: 404, response: "not found"},
-		{name: "explicit HEAD", method: "HEAD", path: "/status", status: 200, events: []string{"explicit head"}},
+		{name: "explicit HEAD", method: "HEAD", path: "/status", status: 204, events: []string{"explicit head"}},
 		{name: "no method negotiation", method: "PUT", path: "/hello", status: 404, response: "not found"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

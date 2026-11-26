@@ -92,17 +92,19 @@ func ServeResult(w http.ResponseWriter, r *http.Request, run func() (any, error)
 		return
 	}
 	if value == nil {
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	model.Record(ctx, "encode")
-	if r.Header.Get("X-Fail") == "encode" {
-		value = make(chan int)
-	}
 	response, err := json.Marshal(value)
+	if r.Header.Get("X-Fail") == "encode" {
+		_, err = json.Marshal(make(chan int))
+	}
 	if err != nil {
 		http.Error(w, "encoding failed", http.StatusInternalServerError)
 		return
 	}
+	w.Header().Set("Content-Type", "application/json")
 	if _, err := w.Write(append(response, '\n')); err != nil {
 		log.Printf("writing response: %v", err)
 	}
