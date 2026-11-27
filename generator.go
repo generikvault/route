@@ -97,8 +97,6 @@ func OpenAPI() GenerateOption {
 // Prefix must be ASCII PascalCase or empty to omit the package prefix.
 // Without a matching rule, the declared package name supplies the prefix.
 // Use distinct prefixes when packages would otherwise produce conflicting names.
-//
-//	OpenAPIPackagePrefix("example.com/app/models/**", "App")
 func OpenAPIPackagePrefix(pattern, prefix string) GenerateOption {
 	return func(cfg *generator.Config) error {
 		rule, err := openapi.NewPrefixRule(pattern, prefix)
@@ -116,10 +114,6 @@ func OpenAPIPackagePrefix(pattern, prefix string) GenerateOption {
 // a router ready to serve HTTP requests.
 //
 // Call Generate from a go:generate command run in the destination package.
-//
-//	Generate(Handlers("internal/handlers/**"), Bindings("internal/bindings"))
-//
-// Package globs are relative to the enclosing module root.
 func Generate(options ...GenerateOption) error {
 	cfg := generator.Config{QueryNames: make(map[string]bool)}
 	for _, option := range options {
