@@ -34,36 +34,6 @@ paths:
           $ref: '#/components/responses/Error422'
         "500":
           $ref: '#/components/responses/Error500'
-  /anonymous:
-    get:
-      summary: GetAnonymous returns unnamed structs inline alongside a named package type.
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  metadata:
-                    type: object
-                    properties:
-                      count:
-                        type: integer
-                      source:
-                        type: string
-                    required:
-                      - count
-                      - source
-                  profile:
-                    $ref: '#/components/schemas/ModelProfile'
-                required:
-                  - metadata
-                  - profile
-        "422":
-          $ref: '#/components/responses/Error422'
-        "500":
-          $ref: '#/components/responses/Error500'
   /files:
     get:
       responses:
@@ -72,11 +42,9 @@ paths:
           content:
             application/json:
               schema:
-                anyOf:
-                  - type: array
-                    items:
-                      type: string
-                  - type: "null"
+                type: array
+                items:
+                  type: string
         "422":
           $ref: '#/components/responses/Error422'
         "500":
@@ -96,11 +64,9 @@ paths:
           content:
             application/json:
               schema:
-                anyOf:
-                  - type: array
-                    items:
-                      type: string
-                  - type: "null"
+                type: array
+                items:
+                  type: string
         "422":
           $ref: '#/components/responses/Error422'
         "500":
@@ -241,6 +207,36 @@ paths:
           description: No Content
         "422":
           $ref: '#/components/responses/Error422'
+  /preview:
+    get:
+      summary: GetPreview returns an inline report preview with a named profile.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  metadata:
+                    type: object
+                    properties:
+                      count:
+                        type: integer
+                      source:
+                        type: string
+                    required:
+                      - count
+                      - source
+                  profile:
+                    $ref: '#/components/schemas/ModelProfile'
+                required:
+                  - metadata
+                  - profile
+        "422":
+          $ref: '#/components/responses/Error422'
+        "500":
+          $ref: '#/components/responses/Error500'
   /remove:
     delete:
       responses:

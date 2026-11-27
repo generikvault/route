@@ -8,7 +8,7 @@ import (
 	"github.com/generikvault/route/internal/openapi"
 )
 
-// GenerateOption configures source analysis and generated routing.
+// GenerateOption configures [Generate].
 type GenerateOption func(*generator.Config) error
 
 // Bindings selects packages containing value providers and ServeResult by
@@ -21,13 +21,13 @@ func Bindings(patterns ...string) GenerateOption {
 	}
 }
 
-// Handlers selects packages by module-relative glob and discovers exported
-// functions and methods with HTTP verb prefixes.
+// Handlers selects packages containing exported handler functions and methods
+// by module-relative glob.
 //
-// The prefix is an uppercase or title-case HTTP verb such as POST, Post, or
-// Get, followed by an uppercase letter, digit, underscore, or the end of the
-// name. The rest of the name does not affect the path. Providers contribute
-// path segments in argument order.
+// Handler names start with an uppercase or title-case HTTP verb, such as
+// PostNews or GETStatus. The verb must end before an uppercase letter, digit,
+// underscore, or the end of the name. Argument providers determine the path;
+// the rest of the handler name does not.
 //
 // Handlers accept named arguments and may return a single value and an
 // optional final error. A context.Context or *http.Request argument comes
@@ -65,34 +65,25 @@ func QueryByName(name string) GenerateOption {
 	}
 }
 
-// OpenAPI writes an OpenAPI 3.1 document named openapi.yaml alongside the
-// generated routing factory. It includes handler GoDoc, path parameters, and
-// parameters from [QueryByName]. Response status codes, media types and bodies
-// are inferred from ServeResult's source. JSON schemas use the handler result
-// type or the concrete value encoded in a response branch. Interfaces and custom
-// JSON marshalers have unconstrained schemas because their encoding is unknown.
-// Shared error responses are referenced from components.responses. Request body
-// schemas are unspecified.
+// OpenAPI enables generation of openapi.yaml alongside the router. The OpenAPI
+// 3.1 document includes handler GoDoc, path and query parameters, and responses
+// defined by ServeResult. Request body schemas are not documented.
 //
-// ServeResult is limited to declarations, assignments, if/else and early returns.
-// Check run's error before using its result. Write responses directly, without
-// writer aliases or custom response helpers. Unsupported constructs fail
-// generation with a source location. These restrictions apply only with OpenAPI.
+// With this option, keep ServeResult to assignments, declarations, if/else and
+// early returns. Handle run's error before using its result. Write each response
+// directly, without writer aliases or response helpers, using constant status
+// codes and content types. Set Content-Type before writing the status or body.
 //
-// Set a constant Content-Type before writing a final status or body. Without
-// WriteHeader the status is 200; empty responses need no Content-Type.
-// JSON bodies use json.Marshal followed by w.Write, or json.NewEncoder(w).Encode.
-// Raw bodies use w.Write, io.WriteString or fmt.Fprint/Fprintf/Fprintln.
-// http.Error supplies its own text content type and the specified status.
-// Write each body once; errors after committing the response may be logged.
+// For JSON, use encoding/json's Marshal or NewEncoder(w).Encode, or
+// encoding/json/v2's Marshal, MarshalWrite or MarshalEncode. Write Marshal's
+// bytes with w.Write; pass jsontext.NewEncoder(w) to MarshalEncode. Use one JSON
+// package per ServeResult and omit v2 encoding options. JSON responses require
+// application/json or a +json content type.
 //
-// Path parameters use the handler argument and provider input names in kebab
-// case, for example module-id.
-//
-// A trailing path parameter is documented as a string with the
-// x-route-remainder extension. The base path also has an operation for an empty
-// remainder unless that method already has an operation there. Generation
-// reports overlaps when routes require the same method and OpenAPI path template.
+// For text, use http.Error, w.Write, io.WriteString or fmt.Fprint/Fprintf/Fprintln
+// with a non-JSON content type. Unsupported response patterns cause generation
+// errors. Interfaces and custom JSON marshalers have
+// unspecified schemas. Use [OpenAPIPackagePrefix] to customize schema names.
 func OpenAPI() GenerateOption {
 	return func(cfg *generator.Config) error {
 		cfg.OpenAPI = true
@@ -101,14 +92,13 @@ func OpenAPI() GenerateOption {
 }
 
 // OpenAPIPackagePrefix overrides the package prefix of OpenAPI schema names.
-// The glob matches full Go import paths, with ** matching zero or more path
-// components. The first matching rule wins. A rule may match multiple packages.
+// Pattern is a glob matching full Go import paths.
+// The first matching rule wins.
 // Prefix must be ASCII PascalCase or empty to omit the package prefix.
 // Without a matching rule, the declared package name supplies the prefix.
-// Generated schema names must be unique; collisions are generation errors.
-// Prefixes and type names merge their longest overlap at name boundaries
-// (start, end, or before an uppercase letter), so OtherPart + PartFactory
-// becomes OtherPartFactory.
+// Use distinct prefixes when packages would otherwise produce conflicting names.
+//
+//	OpenAPIPackagePrefix("example.com/app/models/**", "App")
 func OpenAPIPackagePrefix(pattern, prefix string) GenerateOption {
 	return func(cfg *generator.Config) error {
 		rule, err := openapi.NewPrefixRule(pattern, prefix)
@@ -120,19 +110,16 @@ func OpenAPIPackagePrefix(pattern, prefix string) GenerateOption {
 	}
 }
 
-// Generate writes the routing factory into the invoking Go package.
+// Generate writes route_generated.go into the current directory's Go package.
+// Select at least one handler package with [Handlers] and add [Bindings] for
+// argument providers and ServeResult. The generated Handler function returns
+// a router ready to serve HTTP requests.
 //
-// The active handwritten Go files determine the generated package name.
-// The nearest enclosing go.mod determines the module root.
+// Call Generate from a go:generate command run in the destination package.
 //
-// The globs for [Bindings] and [Handlers] are relative to the module root.
-// They accept an optional ./ prefix and ** as a complete path component
-// matching zero or more directories. Discovery follows active build constraints
-// and excludes test files, vendor trees, nested modules, and the destination
-// package.
+//	Generate(Handlers("internal/handlers/**"), Bindings("internal/bindings"))
 //
-// Generate validates the destination package before replacing route_generated.go
-// and skips the write when the content is unchanged.
+// Package globs are relative to the enclosing module root.
 func Generate(options ...GenerateOption) error {
 	cfg := generator.Config{QueryNames: make(map[string]bool)}
 	for _, option := range options {

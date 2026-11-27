@@ -41,6 +41,12 @@ func TestGeneratedOpenAPIPath(t *testing.T) {
 	if !exists || len(base.Parameters) != 0 {
 		t.Errorf("unexpected base operation: %+v", base)
 	}
+	for _, operation := range []openAPIOperation{base, remainder} {
+		schema := operation.Responses["200"].Content["application/json"].Schema
+		if schema.Type != "array" || schema.Items == nil || schema.Items.Type != "string" || len(schema.AnyOf) != 0 {
+			t.Errorf("unexpected JSON v2 file response: %+v", schema)
+		}
+	}
 }
 
 func TestGeneratedOpenAPINestedResponse(t *testing.T) {
@@ -96,7 +102,7 @@ func TestGeneratedOpenAPINestedResponse(t *testing.T) {
 	if strings.Join(report.Required, ",") != "detail,owner" {
 		t.Errorf("unexpected required report fields: %v", report.Required)
 	}
-	anonymous := spec.Paths["/anonymous"]["get"].Responses["200"].Content["application/json"].Schema
+	anonymous := spec.Paths["/preview"]["get"].Responses["200"].Content["application/json"].Schema
 	metadata := anonymous.Properties["metadata"]
 	if anonymous.Ref != "" || anonymous.Type != "object" || metadata.Ref != "" || metadata.Type != "object" || metadata.Properties["source"].Type != "string" || metadata.Properties["count"].Type != "integer" {
 		t.Errorf("anonymous structs must remain inline: %+v", anonymous)

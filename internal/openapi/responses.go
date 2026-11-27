@@ -82,6 +82,24 @@ func serveResponses(source project.Function, result types.Type, schemas *jsonSch
 	if source.Decl == nil || source.Decl.Body == nil || source.Info == nil {
 		return nil, fmt.Errorf("ServeResult source is required for OpenAPI response analysis")
 	}
+	// Select one encoding for the entire function, including all branches.
+	var jsonPackage string
+	ast.Inspect(source.Decl.Body, func(node ast.Node) bool {
+		if call, ok := node.(*ast.CallExpr); ok {
+			pkg, _, _ := strings.Cut(s.function(call), ".")
+			if pkg == "encoding/json" || pkg == "encoding/json/v2" {
+				if jsonPackage != "" && jsonPackage != pkg {
+					s.fail(call, "use only one JSON package per ServeResult; encoding/json and encoding/json/v2 cannot be mixed")
+				}
+				jsonPackage = pkg
+			}
+		}
+		return true
+	})
+	if s.err != nil {
+		return nil, s.err
+	}
+	schemas.v2 = jsonPackage == "encoding/json/v2"
 	s.writer = source.Func.Signature().Params().At(0)
 	s.run = source.Func.Signature().Params().At(2)
 	active := s.block(source.Decl.Body.List, []responseState{{values: make(map[types.Object]responseValue)}})
@@ -523,6 +541,41 @@ func (s *responseScanner) call(call *ast.CallExpr, state *responseState) respons
 		}
 	case "encoding/json.Marshal":
 		return s.jsonValue(call.Args[0], state)
+	case "encoding/json/jsontext.NewEncoder":
+		if len(call.Args) != 1 {
+			s.fail(call, "JSON v2 response analysis supports default encoding only; omit encoding options")
+			return value
+		}
+		if s.isWriter(call.Args[0]) {
+			return responseValue{kind: responseEncoder}
+		}
+	case "encoding/json/v2.Marshal", "encoding/json/v2.MarshalWrite", "encoding/json/v2.MarshalEncode":
+		input := 0
+		if function != "encoding/json/v2.Marshal" {
+			input = 1
+		}
+		if len(call.Args) != input+1 {
+			s.fail(call, "JSON v2 response analysis supports default encoding only; omit encoding options")
+			return value
+		}
+		body := s.jsonValue(call.Args[input], state)
+		if input == 0 {
+			return body
+		}
+		if s.isWriter(call.Args[0]) {
+			s.write(call, state, body)
+			return value
+		}
+		if function == "encoding/json/v2.MarshalEncode" {
+			encoder := s.value(call.Args[0], state)
+			if constructor, ok := ast.Unparen(call.Args[0]).(*ast.CallExpr); ok {
+				encoder = s.eval(constructor, state)
+			}
+			if encoder.kind == responseEncoder {
+				s.write(call, state, body)
+				return value
+			}
+		}
 	case "io.WriteString", "fmt.Fprint", "fmt.Fprintf", "fmt.Fprintln":
 		if s.isWriter(call.Args[0]) {
 			for _, arg := range call.Args[1:] {
@@ -583,7 +636,7 @@ func (s *responseScanner) write(node ast.Node, state *responseState, body respon
 	media, _, _ := mime.ParseMediaType(state.media)
 	isJSON := media == "application/json" || strings.HasSuffix(media, "+json")
 	if isJSON != (body.kind == responseJSONBytes) {
-		s.fail(node, "JSON responses require json.Marshal or json.NewEncoder(w).Encode; use a matching Content-Type")
+		s.fail(node, "JSON responses require json.Marshal, json.NewEncoder(w).Encode or json/v2.MarshalWrite; use a matching Content-Type")
 		return
 	}
 	if state.status == http.StatusNoContent || state.status == http.StatusNotModified {

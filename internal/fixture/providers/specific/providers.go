@@ -1,7 +1,7 @@
 package providers
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"net/http"
 
 	"github.com/generikvault/route/internal/fixture/model"
@@ -10,6 +10,6 @@ import (
 func BodyByName(r *http.Request) (int, error) {
 	model.Record(r.Context(), "concrete body")
 	var body int
-	err := json.NewDecoder(r.Body).Decode(&body)
+	err := json.UnmarshalRead(r.Body, &body)
 	return body, err
 }

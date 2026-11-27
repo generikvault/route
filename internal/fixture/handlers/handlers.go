@@ -6,19 +6,19 @@ import (
 	"net/http"
 
 	"github.com/generikvault/route"
-	first "github.com/generikvault/route/internal/fixture/model"
-	second "github.com/generikvault/route/internal/fixture/other"
+	"github.com/generikvault/route/internal/fixture/model"
+	other "github.com/generikvault/route/internal/fixture/other"
 )
 
 func PostNews(ctx context.Context, newsID int) error {
-	if trace := first.From(ctx); trace != nil {
+	if trace := model.From(ctx); trace != nil {
 		trace.NewsID = newsID
 	}
 	return nil
 }
 
 // PostMonitor selects a monitor in a module.
-func PostMonitor(module, monitor first.ID) string {
+func PostMonitor(module, monitor model.ID) string {
 	return fmt.Sprintf("%d/%d", module, monitor)
 }
 
@@ -26,7 +26,7 @@ func GetIt(hello route.Fixed) {}
 
 func GetOptionalResult(result route.Fixed) any { return nil }
 
-func GetGitlab(unrelated first.Gitlab) first.Gitlab {
+func GetGitlab(unrelated model.Gitlab) model.Gitlab {
 	return unrelated
 }
 
@@ -47,33 +47,33 @@ func GetFileIndex(files, index route.Fixed) string {
 }
 
 // GetReport returns a report with nested response types from two model packages.
-func GetReport(report route.Fixed) first.Report {
-	owner := first.Profile{
+func GetReport(report route.Fixed) model.Report {
+	owner := model.Profile{
 		Name:    "Ada",
-		Address: second.Address{City: "Berlin", Country: "DE"},
+		Address: other.Address{City: "Berlin", Country: "DE"},
 	}
-	return first.Report{Owner: owner, Detail: second.Detail[first.Profile]{Value: owner}}
+	return model.Report{Owner: owner, Detail: other.Detail[model.Profile]{Value: owner}}
 }
 
-// GetAnonymous returns unnamed structs inline alongside a named package type.
-func GetAnonymous(anonymous route.Fixed) (response struct {
-	Profile  first.Profile `json:"profile"`
+// GetPreview returns an inline report preview with a named profile.
+func GetPreview(preview route.Fixed) (response struct {
+	Profile  model.Profile `json:"profile"`
 	Metadata struct {
 		Source string `json:"source"`
 		Count  int    `json:"count"`
 	} `json:"metadata"`
 }) {
-	response.Profile = first.Profile{Name: "Ada", Address: second.Address{City: "Berlin", Country: "DE"}}
-	response.Metadata.Source = "fixture"
+	response.Profile = model.Profile{Name: "Ada", Address: other.Address{City: "Berlin", Country: "DE"}}
+	response.Metadata.Source = "reports"
 	response.Metadata.Count = 1
 	return
 }
 
 func PostBody(body struct {
-	Left   first.ID
-	Right  second.ID
+	Left   model.ID
+	Right  other.ID
 	Label  string `json:"tag"`
-	Nested *second.Detail[int]
+	Nested *other.Detail[int]
 }) (struct{ Total int }, error) {
 	return struct{ Total int }{int(body.Left) + int(body.Right) + body.Nested.Value}, nil
 }
@@ -91,22 +91,22 @@ func GetFilters(params *struct {
 	return fmt.Sprintf("%d:%t:%v:%v", params.UserID, params.Enabled != nil && *params.Enabled, params.Labels, params.Optional == nil)
 }
 
-func PATCHWork(work route.Fixed, r first.Probe, err *first.Store, request *http.Request) (int, error) {
-	first.Record(request.Context(), "handler")
+func PATCHWork(work route.Fixed, r model.Probe, err *model.Store, request *http.Request) (int, error) {
+	model.Record(request.Context(), "handler")
 	switch request.Header.Get("X-Fail") {
 	case "handler", "swallow", "both":
-		return 0, first.ErrHandler
+		return 0, model.ErrHandler
 	}
 	return int(r), nil
 }
 
-func GetScoped(scoped route.Fixed, probe first.Probe, r *http.Request) int {
-	first.Record(r.Context(), "handler")
+func GetScoped(scoped route.Fixed, probe model.Probe, r *http.Request) int {
+	model.Record(r.Context(), "handler")
 	return int(probe)
 }
 
 func HeadStatus(status route.Fixed, r *http.Request) {
-	first.Record(r.Context(), "explicit head")
+	model.Record(r.Context(), "explicit head")
 }
 
 func Getaway(_ complex128) {}

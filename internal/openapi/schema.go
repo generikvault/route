@@ -7,14 +7,15 @@ import (
 	"strings"
 )
 
-// jsonSchemas describes encoding/json's default representation. Custom JSON
-// marshalers and interfaces have an unconstrained schema: their wire format
-// cannot be inferred from the underlying Go type.
+// jsonSchemas describes the default representations of both JSON packages.
+// Custom JSON marshalers and interfaces have an unconstrained schema: their
+// wire format cannot be inferred from the underlying Go type.
 type jsonSchemas struct {
 	names       map[types.Type]string
 	definitions map[string]openAPISchema
 	owners      map[string]types.Type
 	prefixes    []PrefixRule
+	v2          bool
 	err         error
 }
 
@@ -25,8 +26,19 @@ func newJSONSchemas(prefixes ...PrefixRule) *jsonSchemas {
 	}
 }
 
-func nullableSchema(schema openAPISchema) openAPISchema {
-	if schema.Type == "" && schema.Ref == "" && len(schema.AnyOf) == 0 {
+// isNullable reports whether the default JSON encoding permits null for typ.
+func (s *jsonSchemas) isNullable(typ types.Type) bool {
+	switch typ.Underlying().(type) {
+	case *types.Pointer, *types.Interface:
+		return true
+	case *types.Slice, *types.Map:
+		return !s.v2
+	}
+	return false
+}
+
+func (s *jsonSchemas) nullableSchema(typ types.Type, schema openAPISchema) openAPISchema {
+	if !s.isNullable(typ) || schema.Type == "" && schema.Ref == "" && len(schema.AnyOf) == 0 {
 		return schema
 	}
 	return openAPISchema{AnyOf: []openAPISchema{schema, {Type: "null"}}}
@@ -38,17 +50,17 @@ func (s *jsonSchemas) schema(typ types.Type) openAPISchema {
 	}
 	typ = types.Unalias(typ)
 	if pointer, ok := typ.(*types.Pointer); ok {
-		return nullableSchema(s.schema(pointer.Elem()))
+		return s.nullableSchema(typ, s.schema(pointer.Elem()))
 	}
 	if named, ok := typ.(*types.Named); ok {
 		if obj := named.Obj(); obj.Pkg() != nil && obj.Pkg().Path() == "time" && obj.Name() == "Time" {
 			return openAPISchema{Type: "string", Format: "date-time"}
 		}
 	}
-	if hasMarshalMethod(typ, "MarshalJSON") {
+	if hasJSONMarshaler(typ) {
 		return openAPISchema{}
 	}
-	if hasMarshalMethod(typ, "MarshalText") {
+	if hasTextMarshaler(typ) {
 		return openAPISchema{Type: "string"}
 	}
 	if named, ok := typ.(*types.Named); ok {
@@ -70,7 +82,7 @@ func (s *jsonSchemas) schema(typ types.Type) openAPISchema {
 	}
 	switch typ := typ.Underlying().(type) {
 	case *types.Pointer:
-		return nullableSchema(s.schema(typ.Elem()))
+		return s.nullableSchema(typ, s.schema(typ.Elem()))
 	case *types.Basic:
 		if typ.Kind() == types.UntypedNil {
 			return openAPISchema{Type: "null"}
@@ -79,21 +91,55 @@ func (s *jsonSchemas) schema(typ types.Type) openAPISchema {
 			return scalarSchema(typ.Kind())
 		}
 	case *types.Slice:
-		if basic, ok := typ.Elem().Underlying().(*types.Basic); ok && basic.Kind() == types.Uint8 && !hasMarshalMethod(typ.Elem(), "MarshalJSON") && !hasMarshalMethod(typ.Elem(), "MarshalText") {
-			return nullableSchema(openAPISchema{Type: "string", Format: "byte"})
+		if isJSONByte(typ.Elem()) {
+			return s.nullableSchema(typ, openAPISchema{Type: "string", Format: "byte"})
 		}
 		item := s.schema(typ.Elem())
-		return nullableSchema(openAPISchema{Type: "array", Items: &item})
+		return s.nullableSchema(typ, openAPISchema{Type: "array", Items: &item})
 	case *types.Array:
+		if s.v2 && isJSONByte(typ.Elem()) {
+			return openAPISchema{Type: "string", Format: "byte"}
+		}
 		item := s.schema(typ.Elem())
 		return openAPISchema{Type: "array", Items: &item}
 	case *types.Map:
 		value := s.schema(typ.Elem())
-		return nullableSchema(openAPISchema{Type: "object", AdditionalProperties: &value})
+		return s.nullableSchema(typ, openAPISchema{Type: "object", AdditionalProperties: &value})
 	case *types.Struct:
 		return s.structSchema(typ)
 	}
 	return openAPISchema{}
+}
+
+func isJSONByte(typ types.Type) bool {
+	basic, ok := typ.Underlying().(*types.Basic)
+	return ok && basic.Kind() == types.Uint8 && !hasJSONMarshaler(typ) &&
+		!hasTextMarshaler(typ)
+}
+
+func hasTextMarshaler(typ types.Type) bool {
+	return hasMarshalMethod(typ, "MarshalText") || hasMarshalMethod(typ, "AppendText")
+}
+
+func hasJSONMarshaler(typ types.Type) bool {
+	if hasMarshalMethod(typ, "MarshalJSON") {
+		return true
+	}
+	obj, _, _ := types.LookupFieldOrMethod(typ, true, nil, "MarshalJSONTo")
+	method, ok := obj.(*types.Func)
+	if !ok {
+		return false
+	}
+	sig := method.Signature()
+	if sig.Variadic() || sig.Params().Len() != 1 || sig.Results().Len() != 1 || !types.Identical(sig.Results().At(0).Type(), errorType) {
+		return false
+	}
+	pointer, ok := sig.Params().At(0).Type().(*types.Pointer)
+	if !ok {
+		return false
+	}
+	named, ok := pointer.Elem().(*types.Named)
+	return ok && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == "encoding/json/jsontext" && named.Obj().Name() == "Encoder"
 }
 
 func hasMarshalMethod(typ types.Type, name string) bool {
@@ -104,8 +150,13 @@ func hasMarshalMethod(typ types.Type, name string) bool {
 		return false
 	}
 	sig := method.Signature()
-	return !sig.Variadic() && sig.TypeParams().Len() == 0 && sig.Params().Len() == 0 &&
-		sig.Results().Len() == 2 && types.Identical(sig.Results().At(0).Type(), types.NewSlice(types.Typ[types.Byte])) &&
+	bytes := types.NewSlice(types.Typ[types.Byte])
+	paramsMatch := sig.Params().Len() == 0
+	if name == "AppendText" {
+		paramsMatch = sig.Params().Len() == 1 && types.Identical(sig.Params().At(0).Type(), bytes)
+	}
+	return !sig.Variadic() && sig.TypeParams().Len() == 0 && paramsMatch &&
+		sig.Results().Len() == 2 && types.Identical(sig.Results().At(0).Type(), bytes) &&
 		types.Identical(sig.Results().At(1).Type(), errorType)
 }
 
@@ -152,9 +203,15 @@ func (s *jsonSchemas) structSchema(typ *types.Struct) openAPISchema {
 			if name == "" {
 				name = field.Name()
 			}
+			omitEmpty := slices.Contains(parts[1:], "omitempty")
+			if s.v2 && omitEmpty && !hasJSONMarshaler(field.Type()) && !hasTextMarshaler(field.Type()) {
+				if basic, ok := field.Type().Underlying().(*types.Basic); ok && basic.Info()&(types.IsBoolean|types.IsInteger|types.IsFloat) != 0 {
+					omitEmpty = false // JSON false and zero are not empty in v2.
+				}
+			}
 			fields[name] = append(fields[name], jsonSchemaField{
 				typ: field.Type(), depth: depth, tagged: tagged,
-				optional: optional || slices.Contains(parts[1:], "omitempty") || slices.Contains(parts[1:], "omitzero"),
+				optional: optional || omitEmpty || slices.Contains(parts[1:], "omitzero"),
 				quoted:   slices.Contains(parts[1:], "string"),
 			})
 		}
@@ -191,11 +248,12 @@ func (s *jsonSchemas) structSchema(typ *types.Struct) openAPISchema {
 			if isPointer {
 				typ = pointer.Elem().Underlying()
 			}
-			if basic, ok := typ.(*types.Basic); ok && basic.Info()&(types.IsString|types.IsBoolean|types.IsInteger|types.IsFloat) != 0 {
-				schema = openAPISchema{Type: "string"}
-				if isPointer {
-					schema = nullableSchema(schema)
-				}
+			quotedTypes := types.IsString | types.IsBoolean | types.IsInteger | types.IsFloat
+			if s.v2 {
+				quotedTypes = types.IsInteger | types.IsFloat
+			}
+			if basic, ok := typ.(*types.Basic); ok && basic.Info()&quotedTypes != 0 {
+				schema = s.nullableSchema(field.typ, openAPISchema{Type: "string"})
 			}
 		}
 		result.Properties[name] = schema

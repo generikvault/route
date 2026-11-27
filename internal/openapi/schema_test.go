@@ -1,6 +1,8 @@
 package openapi
 
 import (
+	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -41,6 +43,13 @@ type Textual struct { Wrong int }
 func (*Textual) MarshalText() ([]byte, error) { return nil, nil }
 type Generic[T any] struct { Value T }
 type Result struct { A Generic[int]; B Generic[string] }
+type Defaults struct {
+	Count int ` + "`json:\"count,omitempty\"`" + `
+	Enabled bool ` + "`json:\"enabled,omitempty\"`" + `
+	Zero int ` + "`json:\"zero,omitzero\"`" + `
+	Label string ` + "`json:\"label,omitempty\"`" + `
+	Quoted *int ` + "`json:\"quoted,string\"`" + `
+}
 `
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, "response.go", source, 0)
@@ -52,6 +61,70 @@ type Result struct { A Generic[int]; B Generic[string] }
 		t.Fatal(err)
 	}
 	return pkg
+}
+
+func TestJSONEncodingDefaults(t *testing.T) {
+	for _, tt := range []struct {
+		expression string
+		value      any
+		wire       [2]string
+		schema     [2]string
+	}{
+		{"[]string", []string(nil), [2]string{"null", "[]"}, [2]string{
+			"anyOf: [{type: array, items: {type: string}}, {type: 'null'}]", "type: array\nitems: {type: string}"}},
+		{"map[string]int", map[string]int(nil), [2]string{"null", "{}"}, [2]string{
+			"anyOf: [{type: object, additionalProperties: {type: integer}}, {type: 'null'}]", "type: object\nadditionalProperties: {type: integer}"}},
+		{"[]byte", []byte(nil), [2]string{"null", `""`}, [2]string{
+			"anyOf: [{type: string, format: byte}, {type: 'null'}]", "type: string\nformat: byte"}},
+		{"[2]byte", [2]byte{1, 2}, [2]string{"[1,2]", `"AQI="`}, [2]string{
+			"type: array\nitems: {type: integer}", "type: string\nformat: byte"}},
+		{"*int", (*int)(nil), [2]string{"null", "null"}, [2]string{
+			"anyOf: [{type: integer}, {type: 'null'}]", "anyOf: [{type: integer}, {type: 'null'}]"}},
+	} {
+		t.Run(tt.expression, func(t *testing.T) {
+			value, err := types.Eval(token.NewFileSet(), nil, token.NoPos, tt.expression)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, marshal := range []func(any) ([]byte, error){json.Marshal, func(v any) ([]byte, error) { return jsonv2.Marshal(v) }} {
+				wire, err := marshal(tt.value)
+				if err != nil || string(wire) != tt.wire[i] {
+					t.Fatalf("v%d encoding = %s, %v; want %s", i+1, wire, err, tt.wire[i])
+				}
+				schemas := newJSONSchemas()
+				schemas.v2 = i == 1
+				got := schemas.schema(value.Type)
+				var want openAPISchema
+				if err := yaml.Unmarshal([]byte(tt.schema[i]), &want); err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(got, want) {
+					t.Errorf("v%d schema = %+v, want %+v", i+1, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestJSONV2StructDefaults(t *testing.T) {
+	typ := schemaTestPackage(t).Scope().Lookup("Defaults").Type()
+	for _, v2 := range []bool{false, true} {
+		schemas := newJSONSchemas()
+		schemas.v2 = v2
+		ref := schemas.schema(typ)
+		definition := schemas.definitions[strings.TrimPrefix(ref.Ref, "#/components/schemas/")]
+		want := []string{"quoted"}
+		if v2 {
+			want = []string{"count", "enabled", "quoted"}
+		}
+		if !slices.Equal(definition.Required, want) {
+			t.Errorf("v2=%t: required = %v, want %v", v2, definition.Required, want)
+		}
+		quoted := definition.Properties["quoted"]
+		if len(quoted.AnyOf) != 2 || quoted.AnyOf[0].Type != "string" || quoted.AnyOf[1].Type != "null" {
+			t.Errorf("v2=%t: unexpected quoted pointer %+v", v2, quoted)
+		}
+	}
 }
 
 func TestJSONResponseSchemas(t *testing.T) {

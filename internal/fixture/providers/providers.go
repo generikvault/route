@@ -1,7 +1,7 @@
 package providers
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"log"
 	"net/http"
 	"strconv"
@@ -45,7 +45,7 @@ func GitlabPath(r *http.Request) (model.Gitlab, error) {
 func BodyByName[T any](r *http.Request) (T, error) {
 	model.Record(r.Context(), "generic body")
 	var body T
-	err := json.NewDecoder(r.Body).Decode(&body)
+	err := json.UnmarshalRead(r.Body, &body)
 	return body, err
 }
 

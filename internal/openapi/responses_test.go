@@ -16,8 +16,12 @@ import (
 func responseTestFunction(t *testing.T, body string) project.Function {
 	t.Helper()
 	source := `package binding
-import ("net/http"; "encoding/json"; "io"; "fmt")
+import ("net/http"; "encoding/json"; jsonv2 "encoding/json/v2"; "encoding/json/jsontext"; "io"; "fmt")
 type Problem struct { Message string ` + "`json:\"message\"`" + ` }
+type StreamingJSON struct { Wrong int }
+func (StreamingJSON) MarshalJSONTo(*jsontext.Encoder) error { return nil }
+type AppendedText struct { Wrong int }
+func (AppendedText) AppendText(b []byte) ([]byte, error) { return b, nil }
 func custom(http.ResponseWriter) {}
 func mutate([]byte) {}
 func ServeResult(w http.ResponseWriter, r *http.Request, run func() (any, error)) {
@@ -117,6 +121,10 @@ func TestServeResultRejectsAmbiguousResponses(t *testing.T) {
 		{"branch metadata", `if r.Method == "GET" { w.Header().Set("Content-Type", "text/plain") }; io.WriteString(w, "hi")`, "explicit Content-Type"},
 		{"mutating helper", `data, _ := json.Marshal(1); mutate(data)`, "custom helpers"},
 		{"mutating bytes", `data, _ := json.Marshal(1); data[0] = '2'`, "must not be modified"},
+		{"v2 marshal options", `jsonv2.Marshal(1, jsonv2.FormatNilSliceAsNull(true))`, "default encoding only"},
+		{"v2 write options", `jsonv2.MarshalWrite(w, 1, jsonv2.FormatNilMapAsNull(true))`, "default encoding only"},
+		{"v2 encode options", `jsonv2.MarshalEncode(jsontext.NewEncoder(w), 1, jsonv2.StringifyNumbers(true))`, "default encoding only"},
+		{"v2 encoder options", `jsonv2.MarshalEncode(jsontext.NewEncoder(w, jsontext.Multiline(true)), 1)`, "default encoding only"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := serveResponses(responseTestFunction(t, tt.body), stringType, newJSONSchemas())
@@ -218,5 +226,57 @@ func TestServeResultMergesBodyAlternatives(t *testing.T) {
 	alternatives := responses["200"].Content["application/json"].Schema.AnyOf
 	if len(alternatives) != 2 || alternatives[0].Type != "integer" || alternatives[1].Type != "string" {
 		t.Fatalf("lost an alternative for the same status and media type: %+v", responses)
+	}
+}
+
+func TestJSONV2Responses(t *testing.T) {
+	for _, body := range []string{
+		`data, _ := jsonv2.Marshal(value); w.Write(append(data, '\n'))`,
+		`jsonv2.MarshalWrite(w, value)`,
+		`jsonv2.MarshalEncode(jsontext.NewEncoder(w), value)`,
+		`enc := jsontext.NewEncoder(w); jsonv2.MarshalEncode(enc, value)`,
+	} {
+		t.Run(body, func(t *testing.T) {
+			source := responseTestFunction(t, `value, err := run()
+			if err != nil { http.Error(w, err.Error(), 500); return }
+			w.Header().Set("Content-Type", "application/json")
+			`+body)
+			schemas := newJSONSchemas()
+			responses, err := serveResponses(source, types.NewSlice(stringType), schemas)
+			if err != nil {
+				t.Fatal(err)
+			}
+			schema := responses["200"].Content["application/json"].Schema
+			if schema.Type != "array" || schema.Items == nil || schema.Items.Type != "string" || len(schema.AnyOf) != 0 {
+				t.Fatalf("unexpected v2 slice schema: %+v", schema)
+			}
+		})
+	}
+}
+
+func TestServeResultRejectsMixedJSONPackages(t *testing.T) {
+	for _, body := range []string{
+		`if r.Method == "POST" { json.Marshal(1); return }; jsonv2.Marshal(1)`,
+		`if r.Method == "POST" { jsonv2.Marshal(1); return }; json.Marshal(1)`,
+		`w.Header().Set("Content-Type", "application/json");
+		if r.Method == "POST" { json.NewEncoder(w).Encode(1); return };
+		jsonv2.MarshalEncode(jsontext.NewEncoder(w), 1)`,
+	} {
+		_, err := serveResponses(responseTestFunction(t, body), nil, newJSONSchemas())
+		if err == nil || !strings.Contains(err.Error(), "cannot be mixed") || !strings.Contains(err.Error(), "bindings.go:") {
+			t.Fatalf("error = %v, want source location and mixed JSON package diagnostic", err)
+		}
+	}
+}
+
+func TestJSONV2CustomMarshalers(t *testing.T) {
+	source := responseTestFunction(t, `return`)
+	for _, tt := range []struct{ name, want string }{{"StreamingJSON", ""}, {"AppendedText", "string"}} {
+		schemas := newJSONSchemas()
+		schemas.v2 = true
+		schema := schemas.schema(source.Func.Pkg().Scope().Lookup(tt.name).Type())
+		if schema.Type != tt.want || schema.Ref != "" || len(schema.Properties) != 0 {
+			t.Errorf("%s: unexpected schema %+v", tt.name, schema)
+		}
 	}
 }

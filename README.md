@@ -85,12 +85,9 @@ Add `route.QueryByName("params")` to bind a handler's `params` struct from
 the URL query. Add `route.OpenAPI()` to generate `openapi.yaml` alongside
 `route_generated.go`.
 
-OpenAPI scans `ServeResult` to determine response status codes, media types,
-and body schemas. JSON schemas include JSON field tags, optional fields, and
-nested types. Interfaces and custom JSON marshalers have unconstrained schemas;
-request bodies are unspecified.
-
-Use explicit, constant content types and statically known status codes. For example:
+OpenAPI documents routes, parameters, and responses. The binding package's
+`ServeResult` controls how handler results and errors become HTTP responses.
+For example, with `json` imported from `encoding/json/v2`:
 
 ```go
 func ServeResult(w http.ResponseWriter, r *http.Request, run func() (any, error)) {
@@ -115,46 +112,19 @@ func ServeResult(w http.ResponseWriter, r *http.Request, run func() (any, error)
 }
 ```
 
-This documents `200` JSON responses, empty `204` responses where the handler
-can return a nil interface, and `422`/`500` text errors. `204` is a choice made
-by this `ServeResult`, not a generator default. A typed nil boxed in `any`
-still reaches JSON encoding. Identical error responses live in
-`components.responses`; operations reference them automatically with `$ref`.
-No error declarations are needed on individual handlers.
+This example returns JSON on success, an empty response without a result, and
+text errors. See [OpenAPI](https://pkg.go.dev/github.com/generikvault/route#OpenAPI)
+for supported response patterns and schema rules.
 
-Response analysis supports local declarations, assignments, `if`/`else`, and
-early returns. Check `run()`'s error and handle the failure before using its
-result, including a `value == nil` check. Ignoring that error fails generation.
-Write responses directly in `ServeResult`; custom response
-helpers, writer aliases, loops, `switch`, `defer`, and goroutines are unsupported.
-Use nested `if` statements for unknown `&&`/`||` conditions.
-Supported body writes are `json.Marshal` plus `w.Write` (optionally appending
-a newline), `json.NewEncoder(w).Encode`, raw `w.Write`, `io.WriteString`, and
-`fmt.Fprint`/`Fprintf`/`Fprintln`. JSON writes require `application/json` or
-a `+json` content type; raw writes require a non-JSON type. `http.Error` supplies
-its own text content type. Write each body once and log errors after committing
-the response. Unsupported patterns fail generation with a source location.
-These restrictions apply only with `route.OpenAPI()` enabled.
-
-Named schema components use PascalCase package prefixes, such as `ModelProfile`.
-The longest overlap between the end of a package prefix and the start of a type
-name is merged: `profile.Profile` becomes `Profile`, and `OtherPart` +
-`PartFactory` becomes `OtherPartFactory`. Boundaries are the start, end, and
-positions before uppercase letters; `OtherPart` + `PartialFactory` therefore
-keeps both parts. This also applies to configured prefixes. Generic arguments
-are appended, for example `ModelDetailString`. Anonymous structs stay inline,
-including nested anonymous fields.
-
-Override prefixes with import-path globs; the first matching rule wins:
+Use `route.OpenAPIPackagePrefix` to customize schema names:
 
 ```go
 route.OpenAPIPackagePrefix("**/other", "Other"),
 route.OpenAPIPackagePrefix("example.com/app/**", "App"),
 ```
 
-A rule may match several packages. An empty prefix omits the package prefix.
-Schema name collisions fail generation and identify both Go types; configure
-distinct prefixes to resolve them.
+See [OpenAPIPackagePrefix](https://pkg.go.dev/github.com/generikvault/route#OpenAPIPackagePrefix)
+for matching and naming rules.
 
 ## Migrate from `route.New`
 
@@ -163,6 +133,3 @@ arguments through providers, and install the generated `Handler()` in your
 HTTP server. Use `QueryByName` for query structs previously bound with
 `getter.IntoStruct`. Use `route.Fixed` with a `FixedNamedPath` provider
 for literal path segments derived from argument names.
-
-The integration fixture includes runnable generation, typed query and body
-binding, and receiver methods. [Fixture](internal/fixture/api)
