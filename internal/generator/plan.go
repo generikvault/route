@@ -30,35 +30,28 @@ const (
 	bindCallback
 )
 
-type pathKind uint8
-
-const (
-	noPath pathKind = iota
-	fixedPath
-	namedFixedPath
-	variablePath
-)
-
 type getterPlan struct {
 	project.Function
 	name     string
 	byName   bool
-	path     pathKind
 	segments []providerSegment
 	value    types.Type
 	inputs   []bindingKind
 	callback bool
 	hasError bool
 	generic  bool
+	fallback bool
 	problem  string
 }
 
 type argumentPlan struct {
+	index     int
 	kind      bindingKind
 	name      string
 	typ       types.Type
 	getter    getterPlan
 	variables map[int]int
+	inputs    map[int]int
 	query     queryPlan
 }
 
@@ -70,6 +63,7 @@ type handlerPlan struct {
 	remainder  string
 	receiver   bool
 	arguments  []argumentPlan
+	bindings   []argumentPlan
 	result     types.Type
 	hasError   bool
 }
@@ -112,7 +106,9 @@ func planRoutes(p *project.Project, cfg Config) (routingPlan, error) {
 			}
 			serveResult = decl
 		default:
-			getters = append(getters, classifyGetter(decl, source))
+			getter := classifyGetter(decl, source)
+			getter.fallback = decl.Func.Pkg().Path() == routePackage
+			getters = append(getters, getter)
 		}
 	}
 	plan.serveResult = serveResult.Func
@@ -199,19 +195,10 @@ func matchesSignature(sig *types.Signature, inputs, outputs []types.Type) bool {
 
 func classifyGetter(decl project.Function, source routingTypes) getterPlan {
 	g := getterPlan{Function: decl, name: decl.Func.Name()}
-	base, suffix := getterSuffix(g.name)
-	g.name = strcase.ToKebab(base)
-	switch suffix {
-	case "ByName":
-		g.byName = true
-	case "NamedPath":
-		g.path = namedFixedPath
-	case "Path":
-		g.path = fixedPath
+	if base, found := strings.CutSuffix(g.name, "ByName"); found && base != "" {
+		g.name, g.byName = base, true
 	}
-	if _, nested := getterSuffix(base); nested != "" {
-		g.problem = "combined getter suffixes are unsupported"
-	}
+	g.name = strcase.ToKebab(g.name)
 	sig := decl.Func.Signature()
 	segments, pathErr := providerPath(decl.Doc, sig.Params())
 	g.segments = segments
@@ -239,21 +226,15 @@ func classifyGetter(decl project.Function, source routingTypes) getterPlan {
 			g.inputs = append(g.inputs, bindRemainingPath)
 		case segment >= 0:
 			g.inputs = append(g.inputs, bindPathValue)
-		case segments == nil && param.Name() == "namedPath" && types.Identical(param.Type(), stringType):
-			if g.path == fixedPath || g.path == variablePath {
-				g.problem = "namedPath conflicts with a fixed Path suffix or another namedPath input"
-			}
-			g.path = variablePath
-			g.inputs = append(g.inputs, bindPathValue)
 		default:
 			callback, ok := param.Type().Underlying().(*types.Signature)
-			if i != sig.Params().Len()-1 || !ok || callback.Params().Len() != 1 {
-				g.problem = fmt.Sprintf("unsupported getter input %s %s", param.Name(), param.Type())
+			if i != sig.Params().Len()-1 || !ok || g.value != nil || results.Len() != 1 || !types.Identical(results.At(0).Type(), errorType) {
+				g.inputs = append(g.inputs, bindGetter)
 				continue
 			}
-			if g.value != nil || !matchesSignature(callback, []types.Type{callback.Params().At(0).Type()}, []types.Type{errorType}) ||
-				results.Len() != 1 || !types.Identical(results.At(0).Type(), errorType) {
+			if callback.Params().Len() != 1 || !matchesSignature(callback, []types.Type{callback.Params().At(0).Type()}, []types.Type{errorType}) {
 				g.problem = "expected a final func(T) error callback and a single error result"
+				continue
 			}
 			g.value = callback.Params().At(0).Type()
 			g.callback = true
@@ -269,19 +250,11 @@ func classifyGetter(decl project.Function, source routingTypes) getterPlan {
 	return g
 }
 
-func getterSuffix(name string) (base, suffix string) {
-	for _, suffix := range []string{"NamedPath", "ByName", "Path"} {
-		if base, found := strings.CutSuffix(name, suffix); found && base != "" {
-			return base, suffix
-		}
-	}
-	return name, ""
-}
-
 func chooseGetter(name string, typ types.Type, getters []getterPlan) (getterPlan, error) {
 	var best []getterPlan
 	priority := 0
 	var rejected []string
+	invalidCustom := false
 	normalized := strcase.ToKebab(name)
 	for _, g := range getters {
 		if g.value == nil || (g.byName && g.name != normalized) {
@@ -292,6 +265,7 @@ func chooseGetter(name string, typ types.Type, getters []getterPlan) (getterPlan
 		}
 		if g.problem != "" {
 			rejected = append(rejected, fmt.Sprintf("%s: %s", g.Function, g.problem))
+			invalidCustom = invalidCustom || !g.fallback
 			continue
 		}
 		level := 1
@@ -306,12 +280,18 @@ func chooseGetter(name string, typ types.Type, getters []getterPlan) (getterPlan
 		} else if g.byName {
 			level = 3
 		}
+		if !g.fallback {
+			level += 3
+		}
 		if level > priority {
 			best, priority = best[:0], level
 		}
 		if level == priority {
 			best = append(best, g)
 		}
+	}
+	if len(best) != 0 && best[0].fallback && invalidCustom {
+		best = nil
 	}
 	switch len(best) {
 	case 0:
@@ -385,18 +365,100 @@ func planHandler(decl project.Function, method string, source routingTypes, gett
 				argument.query, err = planQuery(typ)
 				used[name] = true
 			} else {
-				argument.getter, err = chooseGetter(name, typ, getters)
-				if err == nil {
-					err = handler.addProviderPath(&argument)
-				}
+				argument, err = handler.resolveProvider(name, typ, source, getters, nil)
 			}
 			if err != nil {
 				return handler, fmt.Errorf("%s: argument %s: %w", decl, name, err)
 			}
 		}
+		if argument.kind != bindGetter {
+			argument.index = len(handler.bindings)
+			handler.bindings = append(handler.bindings, argument)
+		}
 		handler.arguments = append(handler.arguments, argument)
 	}
 	return handler, nil
+}
+
+// sameBinding mirrors provider selection, with the argument name included only
+// when the selected provider uses it in its path.
+func sameBinding(a, b argumentPlan) bool {
+	if a.getter.Func != b.getter.Func || !types.Identical(a.typ, b.typ) {
+		return false
+	}
+	for _, segment := range a.getter.segments {
+		if segment.literal == "{argname}" {
+			return strcase.ToKebab(a.name) == strcase.ToKebab(b.name)
+		}
+	}
+	return true
+}
+
+func (handler *handlerPlan) resolveProvider(name string, typ types.Type, source routingTypes, getters []getterPlan, active []argumentPlan) (argumentPlan, error) {
+	arg := argumentPlan{name: name, typ: typ}
+	// Instantiating a generic input can turn it into a request-supplied type.
+	switch {
+	case types.Identical(typ, source.context):
+		arg.kind = bindContext
+	case types.Identical(typ, source.request):
+		arg.kind = bindRequest
+	}
+	if arg.kind != bindGetter {
+		arg.index = len(handler.bindings)
+		handler.bindings = append(handler.bindings, arg)
+		return arg, nil
+	}
+	if name == "" || name == "_" {
+		return arg, fmt.Errorf("provider dependency (%s) must be named", typ)
+	}
+	g, err := chooseGetter(name, typ, getters)
+	if err != nil {
+		return arg, err
+	}
+	arg.getter = g
+	for _, bound := range handler.bindings {
+		if bound.kind == bindGetter && sameBinding(arg, bound) {
+			return bound, nil
+		}
+	}
+	for _, ancestor := range active {
+		if sameBinding(arg, ancestor) {
+			var chain []string
+			for _, dependency := range append(active, arg) {
+				chain = append(chain, dependency.getter.Func.FullName())
+			}
+			return arg, fmt.Errorf("provider dependency cycle: %s", strings.Join(chain, " -> "))
+		}
+	}
+	if len(active) >= 256 {
+		return arg, fmt.Errorf("provider dependency depth exceeded at %s (possibly expanding generic recursion)", g.Function)
+	}
+	sig := g.Func.Signature()
+	if g.generic {
+		instantiated, err := types.Instantiate(nil, sig, []types.Type{typ}, true)
+		if err != nil {
+			return arg, err
+		}
+		sig = instantiated.(*types.Signature)
+	}
+	arg.inputs = make(map[int]int)
+	for i, kind := range g.inputs {
+		if kind != bindGetter {
+			continue
+		}
+		param := sig.Params().At(i)
+		dependency, err := handler.resolveProvider(param.Name(), param.Type(), source, getters, append(active, arg))
+		if err != nil {
+			return arg, fmt.Errorf("%s: dependency %s: %w", g.Function, param.Name(), err)
+		}
+		arg.inputs[i] = dependency.index
+	}
+	if err := handler.addProviderPath(&arg); err != nil {
+		return arg, err
+	}
+	arg.index = len(handler.bindings)
+	handler.bindings = append(handler.bindings, arg)
+	return arg, nil
 }
 
 type queryPlan struct {

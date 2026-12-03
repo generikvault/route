@@ -107,3 +107,34 @@ func main() { _ = alias.Add(1, 2) }
 		t.Fatalf("compile generated function: %v\n%s", err, log)
 	}
 }
+
+func TestImportGlobs(t *testing.T) {
+	for _, tt := range []struct {
+		pattern, path string
+		want          bool
+	}{
+		{"example.com/module/**", "example.com/module", true},
+		{"example.com/module/**", "example.com/module/a/b", true},
+		{"example.com/module/*", "example.com/module/a", true},
+		{"example.com/module/*", "example.com/module", false},
+		{"example.com/module/*", "example.com/module/a/b", false},
+		{"example.com/**/bindings", "example.com/bindings", true},
+		{"example.com/**/bindings", "example.com/module/a/bindings", true},
+		{"example.com/**/bindings", "example.com/module/binding", false},
+		{"example.com/module/e?t[r]a", "example.com/module/extra", true},
+		{"example.com/module/e?t[r]a", "example.com/module/entry", false},
+		{"example.com/mod*", "example.com/module/sub", false},
+		{"example.com/mod*", "example.com/module", true},
+	} {
+		t.Run(tt.pattern+":"+tt.path, func(t *testing.T) {
+			if got := matchesImport(strings.Split(tt.pattern, "/"), tt.path); got != tt.want {
+				t.Fatalf("match = %t, want %t", got, tt.want)
+			}
+		})
+	}
+	for _, pattern := range []string{"", "example.com/[", "example.com//module", "example.com/../module", "example.com/module/..."} {
+		if _, err := (&Project{}).expandImports(pattern, nil); err == nil {
+			t.Errorf("invalid glob %q accepted", pattern)
+		}
+	}
+}

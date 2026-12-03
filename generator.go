@@ -11,15 +11,22 @@ import (
 // Option configures [Generate].
 type Option func(*generator.Config) error
 
-// Bindings selects packages containing value providers and ServeResult by
-// module-relative glob.
+// Bindings selects packages containing value providers and ServeResult.
+// Patterns starting with ./ are globs relative to the destination module root.
+// Other patterns are globs matching Go import paths. Both support *, ?, and
+// character classes within a segment; a complete ** segment matches zero or
+// more directories.
 //
 // # Value providers
 //
 // Providers are exported functions in binding packages. Their signatures
 // supply handler arguments and method receivers. Providers can accept
-// context.Context, *http.Request, and path inputs. They can return a typed
-// value followed by an optional error.
+// context.Context, *http.Request, path inputs, and values from other providers.
+// They can return a typed value followed by an optional error.
+//
+// Bindings("github.com/generikvault/route") includes [ProvideFixed], [String],
+// [Int], [Bool], and [Float64]. Compatible providers from other packages take
+// priority over these basic providers.
 //
 // A ByName suffix restricts a provider to matching argument names in kebab
 // case. A concrete name-and-type match takes priority over a generic name
@@ -28,24 +35,27 @@ type Option func(*generator.Config) error
 // single type parameter directly. For example, BodyByName[T any] can supply an
 // argument named body even when it has an anonymous struct type.
 //
+// Dependencies are resolved recursively, in parameter order, before their
+// consumers. Within a request, arguments selecting the same provider and
+// concrete type share one value and one path contribution. Argument names
+// distinguish bindings only when the provider's Path uses {argname}.
+// This also applies to values used directly by the handler. Dependency cycles
+// cause generation errors.
+//
 // An error-returning provider can supply the value by invoking a final
 // func(T) error callback synchronously and at most once. The provider decides
-// how to handle the error returned by the callback. Scopes open in handler
-// argument order and unwind in reverse. Encoding starts after the providers
-// return, so the response must remain usable after cleanup. If a provider
+// how to handle the error returned by the callback. Scopes open in dependency
+// order and unwind in reverse. Shared scopes remain open until all consumers
+// finish. Encoding starts after the providers return, so the response must
+// remain usable after cleanup. If a provider
 // returns nil without invoking its callback, a value-returning route supplies
 // the zero value of the handler's result type to ServeResult.
 //
 // # Provider paths
 //
-// A string input named namedPath contributes the handler argument name in
-// kebab case followed by a variable segment. A NamedPath suffix contributes
-// just the argument name. A Path suffix contributes the provider name without
-// the suffix, in kebab case.
-//
 // A Path paragraph in provider GoDoc declares the full path contribution.
 // Literal segments can be combined, as in "Path: probe-api/v1". The
-// {argname} placeholder contributes the handler argument name in kebab case.
+// {argname} placeholder contributes the consuming argument name in kebab case.
 // A placeholder such as {id} passes one decoded segment to a string input named
 // id.
 //
@@ -71,7 +81,6 @@ type Option func(*generator.Config) error
 // explicitly writing http.StatusNoContent. Without ServeResult,
 // a successful handler without a value produces an empty HTTP 200 response
 // and an error produces HTTP 500 with the error's message.
-//
 func Bindings(patterns ...string) Option {
 	return func(cfg *generator.Config) error {
 		cfg.Bindings = append(cfg.Bindings, patterns...)
@@ -79,8 +88,8 @@ func Bindings(patterns ...string) Option {
 	}
 }
 
-// Handlers selects packages containing exported handler functions and methods
-// by module-relative glob.
+// Handlers selects packages containing exported handler functions and methods.
+// Patterns use the same module-relative and import-path glob rules as [Bindings].
 //
 // Handler names start with an uppercase or title-case HTTP verb, such as
 // PostNews or GETStatus. The verb must end before an uppercase letter, digit,

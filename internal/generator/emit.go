@@ -43,7 +43,7 @@ type adapterEmitter struct {
 	handler       handlerPlan
 	request       *ast.Ident
 	response      *ast.Ident
-	args          []ast.Expr
+	values        []ast.Expr
 	returnsResult bool
 }
 
@@ -53,7 +53,7 @@ func emitAdapter(file *generate.File, plan routingPlan, handler handlerPlan, nam
 	e := adapterEmitter{
 		file: file, handler: handler,
 		request:       body.Name("r"),
-		args:          make([]ast.Expr, len(handler.arguments)),
+		values:        make([]ast.Expr, len(handler.bindings)),
 		returnsResult: plan.serveResult != nil,
 	}
 	var results []*ast.Field
@@ -95,19 +95,19 @@ func (e *adapterEmitter) returnWithoutResult(body *generate.Block, failure ast.E
 }
 
 func (e *adapterEmitter) bind(body *generate.Block, index int) error {
-	for ; index < len(e.handler.arguments); index++ {
-		arg := e.handler.arguments[index]
+	for ; index < len(e.handler.bindings); index++ {
+		arg := e.handler.bindings[index]
 		switch arg.kind {
 		case bindContext:
-			e.args[index] = e.context()
+			e.values[index] = e.context()
 		case bindRequest:
-			e.args[index] = e.request
+			e.values[index] = e.request
 		case bindQuery:
 			value, err := e.emitQuery(body, arg.name, arg.query)
 			if err != nil {
 				return err
 			}
-			e.args[index] = value
+			e.values[index] = value
 		case bindGetter:
 			getterCall, err := e.getterCall(arg)
 			if err != nil {
@@ -117,11 +117,11 @@ func (e *adapterEmitter) bind(body *generate.Block, index int) error {
 				return e.callback(body, index, arg, getterCall)
 			}
 			if !arg.getter.hasError {
-				e.args[index] = body.Define(arg.name, getterCall)
+				e.values[index] = body.Define(arg.name, getterCall)
 				continue
 			}
 			value := body.Name(arg.name)
-			e.args[index] = value
+			e.values[index] = value
 			failure := body.Name("err")
 			body.Assign(token.DEFINE, []ast.Expr{value, failure}, getterCall)
 			e.returnWithoutResult(body.If(hasError(failure)), failure)
@@ -144,6 +144,8 @@ func (e *adapterEmitter) getterCall(arg argumentPlan) (*ast.CallExpr, error) {
 	var inputs []ast.Expr
 	for i, input := range g.inputs {
 		switch input {
+		case bindGetter:
+			inputs = append(inputs, e.values[arg.inputs[i]])
 		case bindContext:
 			inputs = append(inputs, e.context())
 		case bindRequest:
@@ -173,7 +175,7 @@ func (e *adapterEmitter) callback(body *generate.Block, index int, arg argumentP
 	callback, callbackBody := body.FuncLit(signature)
 	value := callbackBody.Name(arg.name)
 	signature.Params.List = []*ast.Field{field(value, typ)}
-	e.args[index] = value
+	e.values[index] = value
 	nested := *e
 	nested.returnsResult = false
 	if err := nested.bind(callbackBody, index+1); err != nil {
@@ -192,7 +194,10 @@ func (e *adapterEmitter) callback(body *generate.Block, index int, arg argumentP
 
 func (e *adapterEmitter) invokeHandler(body *generate.Block) {
 	var function ast.Expr
-	args := e.args
+	args := make([]ast.Expr, len(e.handler.arguments))
+	for i, argument := range e.handler.arguments {
+		args[i] = e.values[argument.index]
+	}
 	if e.handler.receiver {
 		function, args = member(args[0], e.handler.Func.Name()), args[1:]
 	} else {

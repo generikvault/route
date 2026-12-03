@@ -121,6 +121,39 @@ func TestEncoderHandlesSerializationError(t *testing.T) {
 	}
 }
 
+func TestSharedProviderDependencies(t *testing.T) {
+	handler := generated.Handler()
+	for _, tt := range []struct {
+		fail    string
+		wantErr error
+		body    string
+		events  []string
+	}{
+		{body: `"42:true:true:true"` + "\n", events: []string{"open database", "user", "open action", "handler", "close action", "close database", "encode"}},
+		{fail: "getter", wantErr: model.ErrGetter, events: []string{"open database", "user", "close database", "error"}},
+		{fail: "handler", wantErr: model.ErrHandler, events: []string{"open database", "user", "open action", "handler", "close action", "close database", "error"}},
+		{fail: "close", wantErr: model.ErrClose, events: []string{"open database", "user", "open action", "handler", "close action", "close database", "error"}},
+		{fail: "skip", body: `""` + "\n", events: []string{"open database", "close database", "encode"}},
+	} {
+		t.Run(tt.fail, func(t *testing.T) {
+			// Reusing the router must still resolve fresh values for every request.
+			for range 2 {
+				response, trace := serve(handler, "GET", "/database/42", "", tt.fail)
+				if tt.wantErr == nil {
+					if response.Code != 200 || response.Body.String() != tt.body {
+						t.Fatalf("status %d, body %q", response.Code, response.Body)
+					}
+				} else if response.Code != 422 {
+					t.Fatalf("status %d, body %q", response.Code, response.Body)
+				}
+				if trace.Error != tt.wantErr || !slices.Equal(trace.Events, tt.events) {
+					t.Fatalf("error %v, events %v; want %v, %v", trace.Error, trace.Events, tt.wantErr, tt.events)
+				}
+			}
+		})
+	}
+}
+
 func serve(handler http.Handler, method, path, body, fail string) (*httptest.ResponseRecorder, *model.Trace) {
 	trace := &model.Trace{}
 	request := httptest.NewRequest(method, path, strings.NewReader(body))

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
-	"slices"
 	"strings"
 	"unicode"
 
@@ -78,18 +77,8 @@ func providerPath(doc string, params *types.Tuple) ([]providerSegment, error) {
 func (handler *handlerPlan) addProviderPath(arg *argumentPlan) error {
 	getter := arg.getter
 	segments := getter.segments
-	if segments == nil {
-		switch getter.path {
-		case noPath:
-			return nil
-		case fixedPath:
-			segments = []providerSegment{{literal: getter.name, input: -1}}
-		case namedFixedPath, variablePath:
-			segments = []providerSegment{{literal: "{argname}", input: -1}}
-			if getter.path == variablePath {
-				segments = append(segments, providerSegment{input: slices.Index(getter.inputs, bindPathValue)})
-			}
-		}
+	if len(segments) == 0 {
+		return nil
 	}
 	if handler.remainder != "" {
 		return fmt.Errorf("cannot add a path segment after the remaining path")
@@ -116,12 +105,8 @@ func (handler *handlerPlan) addProviderPath(arg *argumentPlan) error {
 			arg.variables = make(map[int]int)
 		}
 		arg.variables[segment.input] = len(handler.pathParams)
-		parameter := pathParameter{name: arg.name, typ: arg.typ}
-		if getter.segments != nil {
-			input := getter.Func.Signature().Params().At(segment.input)
-			parameter.name = argumentName + "-" + strcase.ToKebab(input.Name())
-			parameter.typ = stringType
-		}
+		input := getter.Func.Signature().Params().At(segment.input)
+		parameter := pathParameter{name: argumentName + "-" + strcase.ToKebab(input.Name()), typ: stringType}
 		handler.pathParams = append(handler.pathParams, parameter)
 		handler.path = append(handler.path, "")
 	}

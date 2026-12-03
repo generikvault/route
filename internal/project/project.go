@@ -33,9 +33,9 @@ type LoadOptions struct {
 	Generator       string
 }
 
-// Load finds the destination package and checks that each module-relative glob
-// matches an active source package. Additional imports are loaded alongside
-// the source packages for type lookup.
+// Load selects source packages by module-relative globs prefixed with ./ or
+// import-path globs. A complete ** component matches zero or more directories.
+// Additional imports are loaded for type lookup.
 func Load(dir string, patterns []string, opts LoadOptions) (*Project, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
@@ -70,9 +70,21 @@ func (p *Project) ModuleName() string {
 
 func (p *Project) loadSources(patterns, imports []string, overlay map[string][]byte) error {
 	patternDirs := make(map[string][]string)
+	patternImports := make(map[string][]string)
 	dirSet := make(map[string]bool)
+	loadPatterns := slices.Clone(imports)
 	for _, pattern := range patterns {
 		if _, exists := patternDirs[pattern]; exists {
+			continue
+		}
+		if !strings.HasPrefix(filepath.ToSlash(pattern), "./") {
+			paths, err := p.expandImports(pattern, overlay)
+			if err != nil {
+				return err
+			}
+			patternImports[pattern] = paths
+			loadPatterns = append(loadPatterns, paths...)
+			patternDirs[pattern] = nil
 			continue
 		}
 		dirs, err := p.expand(pattern)
@@ -89,7 +101,6 @@ func (p *Project) loadSources(patterns, imports []string, overlay map[string][]b
 		dirs = append(dirs, dir)
 	}
 	slices.Sort(dirs)
-	loadPatterns := slices.Clone(imports)
 	for _, dir := range dirs {
 		pattern, err := p.pattern(dir)
 		if err != nil {
@@ -128,11 +139,22 @@ func (p *Project) loadSources(patterns, imports []string, overlay map[string][]b
 	packagePatterns := make(map[*packages.Package]map[string]bool)
 	for _, pattern := range patterns {
 		matched := false
+		var selected []*packages.Package
 		for _, dir := range patternDirs[pattern] {
 			pkg := active[dir]
 			if pkg == nil {
 				continue
 			}
+			selected = append(selected, pkg)
+		}
+		if !strings.HasPrefix(filepath.ToSlash(pattern), "./") {
+			for _, pkg := range relevant {
+				if slices.Contains(patternImports[pattern], pkg.PkgPath) {
+					selected = append(selected, pkg)
+				}
+			}
+		}
+		for _, pkg := range selected {
 			matched = true
 			if packagePatterns[pkg] == nil {
 				packagePatterns[pkg] = make(map[string]bool)
@@ -140,7 +162,7 @@ func (p *Project) loadSources(patterns, imports []string, overlay map[string][]b
 			packagePatterns[pkg][pattern] = true
 		}
 		if !matched {
-			return fmt.Errorf("glob %q matched no usable packages for the active build", pattern)
+			return fmt.Errorf("package pattern %q matched no usable packages for the active build", pattern)
 		}
 	}
 	slices.SortFunc(relevant, func(a, b *packages.Package) int { return strings.Compare(a.PkgPath, b.PkgPath) })

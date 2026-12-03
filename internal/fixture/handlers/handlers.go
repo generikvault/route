@@ -109,4 +109,12 @@ func HeadStatus(status route.Fixed, r *http.Request) {
 	model.Record(r.Context(), "explicit head")
 }
 
+func GetDependencies(user *model.User, action *model.Action, database *model.Database, again *model.User, r *http.Request) (string, error) {
+	model.Record(r.Context(), "handler")
+	if r.Header.Get("X-Fail") == "handler" {
+		return "", model.ErrHandler
+	}
+	return fmt.Sprintf("%s:%t:%t:%t", database.ID, user.Database == database, action.Database == database, user == again && action.User == user), nil
+}
+
 func Getaway(_ complex128) {}

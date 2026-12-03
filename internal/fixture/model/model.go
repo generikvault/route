@@ -12,6 +12,13 @@ type Gitlab string
 type Probe int
 type Store struct{}
 
+type Database struct{ ID string }
+type User struct{ Database *Database }
+type Action struct {
+	Database *Database
+	User     *User
+}
+
 type Report struct {
 	Owner    Profile               `json:"owner"`
 	Detail   other.Detail[Profile] `json:"detail"`

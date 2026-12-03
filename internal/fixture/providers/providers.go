@@ -6,14 +6,9 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/generikvault/route"
 	"github.com/generikvault/route/internal/fixture/handlers/deep/receiver"
 	"github.com/generikvault/route/internal/fixture/model"
 )
-
-func Int(namedPath string) (int, error) {
-	return strconv.Atoi(namedPath)
-}
 
 // IntID parses the ID from the request path.
 //
@@ -23,10 +18,6 @@ func IntID(id string) (model.ID, error) {
 	return model.ID(value), err
 }
 
-func String(namedPath string) string {
-	return namedPath
-}
-
 // FilesByName supplies location segments for a file lookup.
 //
 // Path: files/{tail...}
@@ -34,11 +25,8 @@ func FilesByName(tail []string) []string {
 	return tail
 }
 
-func FixedNamedPath() route.Fixed {
-	return route.Fixed{}
-}
-
-func GitlabPath(r *http.Request) (model.Gitlab, error) {
+// Path: gitlab
+func Gitlab(r *http.Request) (model.Gitlab, error) {
 	return model.Gitlab(r.Header.Get("X-Gitlab")), nil
 }
 
@@ -78,6 +66,34 @@ func MonitorStore(r *http.Request, use func(*model.Store) error) error {
 func Service(r *http.Request) *receiver.Service {
 	model.Record(r.Context(), "service")
 	return &receiver.Service{}
+}
+
+// Path: database/{id}
+func Database(id string, r *http.Request, use func(*model.Database) error) error {
+	model.Record(r.Context(), "open database")
+	defer model.Record(r.Context(), "close database")
+	if r.Header.Get("X-Fail") == "skip" {
+		return nil
+	}
+	err := use(&model.Database{ID: id})
+	if r.Header.Get("X-Fail") == "close" {
+		return model.ErrClose
+	}
+	return err
+}
+
+func User(database *model.Database, r *http.Request) (*model.User, error) {
+	model.Record(r.Context(), "user")
+	if r.Header.Get("X-Fail") == "getter" {
+		return nil, model.ErrGetter
+	}
+	return &model.User{Database: database}, nil
+}
+
+func Action(db *model.Database, user *model.User, r *http.Request, use func(*model.Action) error) error {
+	model.Record(r.Context(), "open action")
+	defer model.Record(r.Context(), "close action")
+	return use(&model.Action{Database: db, User: user})
 }
 
 func ServeResult(w http.ResponseWriter, r *http.Request, run func() (any, error)) {

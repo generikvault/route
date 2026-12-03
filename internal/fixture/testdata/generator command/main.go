@@ -8,8 +8,8 @@ import (
 
 func main() {
 	if err := routing.Generate(
-		routing.Bindings("internal/fixture/providers/**"),
-		routing.Handlers("./internal/fixture/handlers/**", "internal/fixture/handlers"),
+		routing.Bindings("github.com/generikvault/route", "./internal/fixture/providers/**"),
+		routing.Handlers("./internal/fixture/handlers/**", "./internal/fixture/handlers"),
 		routing.QueryByName("params"),
 		routing.OpenAPI(),
 		routing.OpenAPIPackagePrefix("**/other", "Other"),

@@ -4,6 +4,7 @@ package generated
 
 import (
 	"fmt"
+	"github.com/generikvault/route"
 	"github.com/generikvault/route/internal/fixture/handlers"
 	"github.com/generikvault/route/internal/fixture/model"
 	model2 "github.com/generikvault/route/internal/fixture/other"
@@ -16,6 +17,7 @@ import (
 
 func Handler() *router.Router {
 	routes := &router.Router{}
+	routes.Register("GET", []string{"database", ""}, false, http.HandlerFunc(serveGetDependencies))
 	routes.Register("GET", []string{"files", "index"}, false, http.HandlerFunc(serveGetFileIndex))
 	routes.Register("GET", []string{"files"}, true, http.HandlerFunc(serveGetFiles))
 	routes.Register("GET", []string{"filters"}, false, http.HandlerFunc(serveGetFilters))
@@ -36,10 +38,29 @@ func Handler() *router.Router {
 	routes.Register("DELETE", []string{"remove"}, false, http.HandlerFunc(serveDeleteResource))
 	return routes
 }
+func serveGetDependencies(w http.ResponseWriter, r *http.Request) {
+	providers.ServeResult(w, r, func() (any, error) {
+		var response string
+		if err := providers.Database(router.PathValue(r, 0), r, func(database *model.Database) error {
+			user, err := providers.User(database, r)
+			if err != nil {
+				return err
+			}
+			return providers.Action(database, user, r, func(action *model.Action) error {
+				var handlerErr error
+				response, handlerErr = handlers.GetDependencies(user, action, database, user, r)
+				return handlerErr
+			})
+		}); err != nil {
+			return nil, err
+		}
+		return response, nil
+	})
+}
 func serveGetFileIndex(w http.ResponseWriter, r *http.Request) {
 	providers.ServeResult(w, r, func() (any, error) {
-		files := providers.FixedNamedPath()
-		index := providers.FixedNamedPath()
+		files := route.ProvideFixed()
+		index := route.ProvideFixed()
 		return handlers.GetFileIndex(files, index), nil
 	})
 }
@@ -104,13 +125,13 @@ func serveGetFilters(w http.ResponseWriter, r *http.Request) {
 				params.Optional = &item
 			}
 		}
-		filters := providers.FixedNamedPath()
+		filters := route.ProvideFixed()
 		return handlers.GetFilters(params, filters), nil
 	})
 }
 func serveGetGitlab(w http.ResponseWriter, r *http.Request) {
 	providers.ServeResult(w, r, func() (any, error) {
-		unrelated, err := providers.GitlabPath(r)
+		unrelated, err := providers.Gitlab(r)
 		if err != nil {
 			return nil, err
 		}
@@ -119,32 +140,32 @@ func serveGetGitlab(w http.ResponseWriter, r *http.Request) {
 }
 func serveGetIt(w http.ResponseWriter, r *http.Request) {
 	providers.ServeResult(w, r, func() (any, error) {
-		hello := providers.FixedNamedPath()
+		hello := route.ProvideFixed()
 		handlers.GetIt(hello)
 		return nil, nil
 	})
 }
 func serveGetOptionalResult(w http.ResponseWriter, r *http.Request) {
 	providers.ServeResult(w, r, func() (any, error) {
-		result := providers.FixedNamedPath()
+		result := route.ProvideFixed()
 		return handlers.GetOptionalResult(result), nil
 	})
 }
 func serveGetPreview(w http.ResponseWriter, r *http.Request) {
 	providers.ServeResult(w, r, func() (any, error) {
-		preview := providers.FixedNamedPath()
+		preview := route.ProvideFixed()
 		return handlers.GetPreview(preview), nil
 	})
 }
 func serveGetReport(w http.ResponseWriter, r *http.Request) {
 	providers.ServeResult(w, r, func() (any, error) {
-		report := providers.FixedNamedPath()
+		report := route.ProvideFixed()
 		return handlers.GetReport(report), nil
 	})
 }
 func serveGetScoped(w http.ResponseWriter, r *http.Request) {
 	providers.ServeResult(w, r, func() (any, error) {
-		scoped := providers.FixedNamedPath()
+		scoped := route.ProvideFixed()
 		var response int
 		if err := providers.MonitorProbe(r, func(probe model.Probe) error {
 			response = handlers.GetScoped(scoped, probe, r)
@@ -157,27 +178,27 @@ func serveGetScoped(w http.ResponseWriter, r *http.Request) {
 }
 func serveGetSpecial(w http.ResponseWriter, r *http.Request) {
 	providers.ServeResult(w, r, func() (any, error) {
-		id := providers.FixedNamedPath()
-		featured := providers.FixedNamedPath()
+		id := route.ProvideFixed()
+		featured := route.ProvideFixed()
 		return handlers.GetSpecial(id, featured), nil
 	})
 }
 func serveGetValue(w http.ResponseWriter, r *http.Request) {
 	providers.ServeResult(w, r, func() (any, error) {
-		id := providers.String(router.PathValue(r, 0))
+		id := route.String(router.PathValue(r, 0))
 		return handlers.GetValue(id), nil
 	})
 }
 func serveHeadStatus(w http.ResponseWriter, r *http.Request) {
 	providers.ServeResult(w, r, func() (any, error) {
-		status := providers.FixedNamedPath()
+		status := route.ProvideFixed()
 		handlers.HeadStatus(status, r)
 		return nil, nil
 	})
 }
 func servePATCHWork(w http.ResponseWriter, r *http.Request) {
 	providers.ServeResult(w, r, func() (any, error) {
-		work := providers.FixedNamedPath()
+		work := route.ProvideFixed()
 		var response int
 		if err := providers.MonitorProbe(r, func(r2 model.Probe) error {
 			return providers.MonitorStore(r, func(err *model.Store) error {
@@ -224,7 +245,7 @@ func servePostMonitor(w http.ResponseWriter, r *http.Request) {
 }
 func servePostNews(w http.ResponseWriter, r *http.Request) {
 	providers.ServeResult(w, r, func() (any, error) {
-		newsID, err := providers.Int(router.PathValue(r, 0))
+		newsID, err := route.Int(router.PathValue(r, 0))
 		if err != nil {
 			return nil, err
 		}
@@ -243,7 +264,7 @@ func servePutBody(w http.ResponseWriter, r *http.Request) {
 func serveDeleteResource(w http.ResponseWriter, r *http.Request) {
 	providers.ServeResult(w, r, func() (any, error) {
 		svc := providers.Service(r)
-		remove := providers.FixedNamedPath()
+		remove := route.ProvideFixed()
 		svc.DeleteResource(remove, r)
 		return nil, nil
 	})

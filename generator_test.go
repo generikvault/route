@@ -53,7 +53,7 @@ import (
 	routing "github.com/generikvault/route"
 )
 func main() {
-	if err := routing.Generate(routing.Bindings("provider/**"), routing.Handlers("**", "endpoint/**")); err != nil {
+	if err := routing.Generate(routing.Bindings("github.com/generikvault/route", "./provider/**"), routing.Handlers("./**", "./endpoint/**")); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -63,7 +63,8 @@ func main() {
 import (
 	"strconv"
 )
-func Int(namedPath string) (int, error) { return strconv.Atoi(namedPath) }
+// Path: {argname}/{id}
+func Int(id string) (int, error) { return strconv.Atoi(id) }
 // Path: files/{tail...}
 func TailByName(tail []string) []string { return tail }
 func Any() any { return 1 }
@@ -142,8 +143,18 @@ func TestDefaultError(t *testing.T) {
 	}{
 		{
 			name: "ambiguous", path: "provider/providers.go", original: providers,
-			content:     providers + "func AlsoInt(namedPath string) int { return 1 }\n",
+			content:     providers + "func AlsoInt() int { return 1 }\n",
 			diagnostics: []string{"ambiguous", "newsID", "AlsoInt", ".Int", "providers.go:"},
+		},
+		{
+			name: "dependency cycle", path: "provider/providers.go", original: providers,
+			content:     strings.Replace(providers, "func Int(id string)", "func Int(id string, text string)", 1) + "func String(number int) string { return \"\" }\n",
+			diagnostics: []string{"provider dependency cycle", "provider.Int", "provider.String", "providers.go:"},
+		},
+		{
+			name: "missing dependency", path: "provider/providers.go", original: providers,
+			content:     strings.Replace(providers, "func Int(id string)", "func Int(id string, database complex64)", 1),
+			diagnostics: []string{"dependency database", "no compatible getter", "complex64", "providers.go:"},
 		},
 		{
 			name: "missing", path: "endpoint/endpoint.go", original: endpoint,
@@ -162,13 +173,13 @@ func TestDefaultError(t *testing.T) {
 		},
 		{
 			name: "non-final remainder placeholder", path: "provider/providers.go", original: providers,
-			content:     strings.Replace(providers, "func Int(namedPath string)", "// Path: {namedPath...}/extra\nfunc Int(namedPath string)", 1),
-			diagnostics: []string{"{namedPath...}", "must be the final segment", "providers.go:"},
+			content:     strings.Replace(providers, "Path: {argname}/{id}", "Path: {id...}/extra", 1),
+			diagnostics: []string{"{id...}", "must be the final segment", "providers.go:"},
 		},
 		{
 			name: "invalid remainder input", path: "provider/providers.go", original: providers,
-			content:     strings.Replace(providers, "func Int(namedPath string)", "// Path: {namedPath...}\nfunc Int(namedPath string)", 1),
-			diagnostics: []string{"{namedPath...}", "requires a []string parameter named namedPath", "providers.go:"},
+			content:     strings.Replace(providers, "Path: {argname}/{id}", "Path: {id...}", 1),
+			diagnostics: []string{"{id...}", "requires a []string parameter named id", "providers.go:"},
 		},
 		{
 			name: "path after remainder", path: "endpoint/endpoint.go", original: endpoint,

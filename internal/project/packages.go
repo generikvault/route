@@ -5,12 +5,81 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
 )
+
+func (p *Project) expandImports(pattern string, overlay map[string][]byte) ([]string, error) {
+	parts := strings.Split(pattern, "/")
+	prefix := len(parts)
+	for i, part := range parts {
+		if part == "" || part == "." || part == ".." || part == "..." || strings.Contains(part, `\`) {
+			return nil, fmt.Errorf("invalid import-path glob %q", pattern)
+		}
+		if _, err := path.Match(part, ""); err != nil {
+			return nil, fmt.Errorf("glob %q: %w", pattern, err)
+		}
+		if prefix == len(parts) && strings.ContainsAny(part, "*?[") {
+			prefix = i
+		}
+	}
+	if prefix == len(parts) {
+		return []string{pattern}, nil
+	}
+	query := "..."
+	if prefix != 0 {
+		query = strings.Join(parts[:prefix], "/") + "/..."
+	}
+	pkgs, err := p.loadPackages(overlay, packages.NeedName|packages.NeedFiles, query)
+	if err != nil {
+		return nil, err
+	}
+	var matches []string
+	for _, pkg := range pkgs {
+		if pkg.Name == "main" || inactive(pkg) || !matchesImport(parts, pkg.PkgPath) {
+			continue
+		}
+		if err := diagnostics(pkg); err != nil {
+			return nil, err
+		}
+		matches = append(matches, pkg.PkgPath)
+	}
+	if len(matches) == 0 {
+		return nil, fmt.Errorf("glob %q matched no usable packages for the active build", pattern)
+	}
+	slices.Sort(matches)
+	return matches, nil
+}
+
+func matchesImport(pattern []string, importPath string) bool {
+	parts := strings.Split(importPath, "/")
+	type position struct{ pattern, path int }
+	seen := make(map[position]bool)
+	var match func(int, int) bool
+	match = func(i, j int) bool {
+		key := position{i, j}
+		if seen[key] {
+			return false
+		}
+		seen[key] = true
+		if i == len(pattern) {
+			return j == len(parts)
+		}
+		if pattern[i] == "**" {
+			return match(i+1, j) || j < len(parts) && match(i, j+1)
+		}
+		if j == len(parts) {
+			return false
+		}
+		matched, _ := path.Match(pattern[i], parts[j])
+		return matched && match(i+1, j+1)
+	}
+	return match(0, 0)
+}
 
 // expand resolves a module-relative glob to package directories. A complete
 // ** component matches zero or more directories.

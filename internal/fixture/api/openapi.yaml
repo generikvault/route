@@ -34,6 +34,25 @@ paths:
           $ref: '#/components/responses/Error422'
         "500":
           $ref: '#/components/responses/Error500'
+  /database/{database-id}:
+    get:
+      parameters:
+        - name: database-id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: string
+        "422":
+          $ref: '#/components/responses/Error422'
+        "500":
+          $ref: '#/components/responses/Error500'
   /files:
     get:
       responses:
@@ -137,10 +156,10 @@ paths:
           description: No Content
         "422":
           $ref: '#/components/responses/Error422'
-  /id/{id}:
+  /id/{id-value}:
     get:
       parameters:
-        - name: id
+        - name: id-value
           in: path
           required: true
           schema:
@@ -194,10 +213,10 @@ paths:
           $ref: '#/components/responses/Error422'
         "500":
           $ref: '#/components/responses/Error500'
-  /news-id/{newsID}:
+  /news-id/{news-id-value}:
     post:
       parameters:
-        - name: newsID
+        - name: news-id-value
           in: path
           required: true
           schema:
