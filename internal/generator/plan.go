@@ -124,6 +124,9 @@ func planRoutes(p *project.Project, cfg Config) (routingPlan, error) {
 		if err != nil {
 			return plan, err
 		}
+		if err := handler.checkProviderPrefixes(cfg.ProviderPrefixes); err != nil {
+			return plan, fmt.Errorf("%s: %w", decl, err)
+		}
 		if handler.result != nil && plan.serveResult == nil {
 			return plan, fmt.Errorf("%s: value-returning handler requires a ServeResult in a binding package", decl)
 		}

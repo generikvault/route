@@ -23,6 +23,7 @@ type Config struct {
 	OpenAPI            bool
 	QueryNames         map[string]bool
 	OpenAPIPrefixes    []openapi.PrefixRule
+	ProviderPrefixes   [][]ProviderRequirement
 }
 
 // Generate analyzes source packages and writes the generated routing factory.
