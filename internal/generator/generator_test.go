@@ -2,8 +2,6 @@ package generator
 
 import (
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 
@@ -24,16 +22,8 @@ func (source sourceFuncs) Resolve(p *project.Project, sources *Sources) error {
 
 func TestGenerationStages(t *testing.T) {
 	dir := t.TempDir()
-	for name, content := range map[string]string{
-		"go.mod":   "module example.com/stages\n\ngo 1.27\n",
-		"entry.go": "package stages\n",
-	} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0644); err != nil {
-			t.Fatal(err)
-		}
-	}
 	t.Chdir(dir)
-	t.Setenv("GOWORK", "off")
+	t.Setenv("PATH", t.TempDir())
 	failure := errors.New("stage failed")
 	stages := []string{"prepare", "resolve", "analyze", "emit"}
 	for _, failAt := range []string{"", "prepare", "resolve", "analyze", "emit"} {
@@ -52,16 +42,20 @@ func TestGenerationStages(t *testing.T) {
 				return nil
 			}
 			cfg := Config{
+				LoadOptions: project.LoadOptions{Synthetic: &project.SyntheticOptions{
+					Path: "example.com/stages", Name: "stages",
+					Packages: map[string]string{"example.com/prepared": "package prepared"},
+				}},
 				Sources: []Source{sourceFuncs{
 					prepare: func(preparedDir string, opts *project.LoadOptions) error {
 						if preparedDir != dir {
 							t.Fatal("preparation did not receive the destination directory")
 						}
-						opts.Imports = append(opts.Imports, "context")
+						opts.Imports = append(opts.Imports, "example.com/prepared")
 						return stage("prepare")
 					},
 					resolve: func(p *project.Project, sources *Sources) error {
-						if p.Package("context") == nil {
+						if p.Package("example.com/prepared") == nil {
 							t.Fatal("prepared import was not loaded")
 						}
 						sources.Handlers = append(sources.Handlers, project.Function{Doc: "resolved"})

@@ -24,16 +24,8 @@ func (analyze analyzerFunc) Analyze(p *project.Project, sources Sources) (Analys
 
 func TestAdditionalArtifacts(t *testing.T) {
 	dir := t.TempDir()
-	for name, content := range map[string]string{
-		"go.mod":   "module example.com/emission\n\ngo 1.27\n",
-		"entry.go": "package emission\nfunc Get() {}\n",
-	} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0644); err != nil {
-			t.Fatal(err)
-		}
-	}
 	t.Chdir(dir)
-	t.Setenv("GOWORK", "off")
+	t.Setenv("PATH", t.TempDir())
 	failure := errors.New("emitter failed")
 	for _, tt := range []struct {
 		name         string
@@ -48,6 +40,9 @@ func TestAdditionalArtifacts(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			called := false
 			cfg := Config{
+				LoadOptions: project.LoadOptions{Synthetic: &project.SyntheticOptions{
+					Path: "example.com/emission", Name: "emission",
+				}},
 				Analyzer: analyzerFunc(func(*project.Project, Sources) (Analysis, error) { return Analysis{}, nil }),
 				Emitters: []Emitter{emitterFunc(func(*project.Project, Analysis) ([]Artifact, error) {
 					return []Artifact{{Name: "generated.go", Content: []byte("package emission\nfunc Handler() {}\n")}}, nil
