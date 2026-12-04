@@ -138,3 +138,51 @@ func TestImportGlobs(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadDependencyTypes(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("GOWORK", "off")
+	for name, content := range map[string]string{
+		"go.mod":          "module example.com/dependencies\n\ngo 1.23\n",
+		"output/entry.go": "package output\n",
+		"source/source.go": `package source
+import "example.com/dependencies/dependency"
+// Provide supplies a value from a transitive dependency.
+func Provide() dependency.Value { return dependency.Value{} }
+`,
+		"dependency/value.go": `package dependency
+import "example.com/dependencies/shared"
+type Value = shared.Value
+`,
+		"shared/value.go": "package shared\ntype Value struct{}\n",
+	} {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p, err := Load(filepath.Join(root, "output"), []string{"./source"}, LoadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared := p.Package("example.com/dependencies/shared")
+	if shared == nil {
+		t.Fatal("transitive dependency types were not registered")
+	}
+	var found bool
+	for fn := range p.Functions(InPackages("./source")) {
+		found = true
+		if fn.Decl == nil || fn.Decl.Body == nil || fn.Info == nil || !strings.Contains(fn.Doc, "Provide supplies") {
+			t.Fatalf("selected source metadata is missing: %+v", fn)
+		}
+		if !types.Identical(fn.Func.Signature().Results().At(0).Type(), shared.Scope().Lookup("Value").Type()) {
+			t.Fatal("dependency types do not share the selected package's type universe")
+		}
+	}
+	if !found {
+		t.Fatal("selected provider was not loaded")
+	}
+}

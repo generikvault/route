@@ -110,6 +110,27 @@ func packageFunctions(pkg *packages.Package, patterns map[string]bool) []Functio
 	return functions
 }
 
+// AddPackage adds a type-checked package in the project's existing type universe.
+// selectPatterns associates each declaration with its source selection patterns.
+func (p *Project) AddPackage(pkg *packages.Package, selectPatterns func(token.Position) []string) error {
+	if p.packages[pkg.Types.Path()] != nil {
+		return fmt.Errorf("additional source package %q conflicts with a loaded package", pkg.Types.Path())
+	}
+	if p.packages == nil {
+		p.packages = make(map[string]*types.Package)
+	}
+	p.packages[pkg.Types.Path()] = pkg.Types
+	for _, fn := range packageFunctions(pkg, nil) {
+		fn.patterns = make(map[string]bool)
+		for _, pattern := range selectPatterns(fn.Position) {
+			fn.patterns[pattern] = true
+		}
+		p.functions = append(p.functions, fn)
+	}
+	slices.SortFunc(p.functions, func(a, b Function) int { return strings.Compare(a.Func.FullName(), b.Func.FullName()) })
+	return nil
+}
+
 // NamedFunction resolves an identifier, qualified symbol or method expression
 // to its declared function. Function-valued variables and literals are excluded.
 func NamedFunction(info *types.Info, expression ast.Expr) *types.Func {

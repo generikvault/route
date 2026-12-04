@@ -111,7 +111,10 @@ func (p *Project) loadSources(patterns, imports []string, overlay map[string][]b
 	if len(loadPatterns) == 0 {
 		return nil
 	}
-	pkgs, err := p.loadPackages(overlay, packages.LoadAllSyntax, loadPatterns...)
+	// Only selected packages need syntax and function bodies. Load dependency
+	// types from Go's export data instead of type-checking the entire graph
+	// (including the standard library) for every generation.
+	pkgs, err := p.loadPackages(overlay, packages.LoadSyntax, loadPatterns...)
 	if err != nil {
 		return err
 	}
@@ -121,7 +124,9 @@ func (p *Project) loadSources(patterns, imports []string, overlay map[string][]b
 		if pkg.Name == "main" || inactive(pkg) {
 			continue
 		}
-		if !slices.Contains(imports, pkg.PkgPath) && dependsOn(pkg, p.destination.importPath) {
+		// Declarations in the destination itself are referenced locally. Only
+		// other source packages can introduce an import cycle back to the output.
+		if pkg.PkgPath != p.destination.importPath && !slices.Contains(imports, pkg.PkgPath) && dependsOn(pkg, p.destination.importPath) {
 			return fmt.Errorf("%s depends on output package %s, creating an import cycle", pkg.PkgPath, p.destination.importPath)
 		}
 		relevant = append(relevant, pkg)
@@ -133,8 +138,18 @@ func (p *Project) loadSources(patterns, imports []string, overlay map[string][]b
 		return err
 	}
 	p.packages = make(map[string]*types.Package, len(relevant))
+	var addTypes func(*types.Package)
+	addTypes = func(pkg *types.Package) {
+		if pkg == nil || p.packages[pkg.Path()] != nil {
+			return
+		}
+		p.packages[pkg.Path()] = pkg
+		for _, imported := range pkg.Imports() {
+			addTypes(imported)
+		}
+	}
 	for _, pkg := range relevant {
-		p.packages[pkg.PkgPath] = pkg.Types
+		addTypes(pkg.Types)
 	}
 	packagePatterns := make(map[*packages.Package]map[string]bool)
 	for _, pattern := range patterns {

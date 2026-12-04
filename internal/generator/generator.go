@@ -8,6 +8,7 @@ import (
 
 	"github.com/generikvault/route/internal/openapi"
 	"github.com/generikvault/route/internal/project"
+	"golang.org/x/tools/go/packages"
 )
 
 const (
@@ -24,6 +25,21 @@ type Config struct {
 	QueryNames         map[string]bool
 	OpenAPIPrefixes    []openapi.PrefixRule
 	ProviderPrefixes   [][]ProviderRequirement
+	// Planners extend preparation before the project is loaded.
+	Planners []func(*PlanState) error
+	// Output replaces filesystem output after successful analysis and emission.
+	Output func(goSource, specification []byte) error
+}
+
+// PlanState holds preparation shared by planners for one generation. Packages
+// collects programmatic package inputs; AfterLoad can resolve their types against
+// Project before the normal route analysis begins.
+type PlanState struct {
+	Patterns    []string
+	LoadOptions project.LoadOptions
+	Packages    []*packages.Package
+	Project     *project.Project
+	AfterLoad   []func(*PlanState) error
 }
 
 // Generate analyzes source packages and writes the generated routing factory.
@@ -35,14 +51,28 @@ func Generate(cfg Config) error {
 	if err != nil {
 		return err
 	}
-	patterns := append(slices.Clone(cfg.Handlers), cfg.Bindings...)
-	sources, err := project.Load(dir, patterns, project.LoadOptions{
-		Imports:         []string{"context", "net/http"},
-		GeneratedGoFile: generatedFile,
-		Generator:       generatorName,
-	})
+	state := PlanState{
+		Patterns: append(slices.Clone(cfg.Handlers), cfg.Bindings...),
+		LoadOptions: project.LoadOptions{
+			Imports:         []string{"context", "net/http"},
+			GeneratedGoFile: generatedFile,
+			Generator:       generatorName,
+		},
+	}
+	for _, planner := range cfg.Planners {
+		if err := planner(&state); err != nil {
+			return err
+		}
+	}
+	sources, err := project.Load(dir, state.Patterns, state.LoadOptions)
 	if err != nil {
 		return err
+	}
+	state.Project = sources
+	for _, planner := range state.AfterLoad {
+		if err := planner(&state); err != nil {
+			return err
+		}
 	}
 	plan, err := planRoutes(sources, cfg)
 	if err != nil {
@@ -54,8 +84,10 @@ func Generate(cfg Config) error {
 		if err != nil {
 			return fmt.Errorf("generate %s: %w", openapi.FileName, err)
 		}
-		if err := sources.CheckGenerated(openapi.FileName, openapi.Header, generatorName); err != nil {
-			return err
+		if cfg.Output == nil {
+			if err := sources.CheckGenerated(openapi.FileName, openapi.Header, generatorName); err != nil {
+				return err
+			}
 		}
 	}
 	file, err := sources.NewGoFile()
@@ -65,6 +97,9 @@ func Generate(cfg Config) error {
 	content, err := emitRoutes(file, plan)
 	if err != nil {
 		return err
+	}
+	if cfg.Output != nil {
+		return cfg.Output(content, specification)
 	}
 	if err := sources.WriteGoFile(content); err != nil {
 		return err

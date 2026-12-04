@@ -8,7 +8,6 @@ import "strconv"
 func ProvideFixed() Fixed { return Fixed{} }
 
 // Fixed marks an argument that contributes its name as a fixed path segment.
-// For example, arguments probeAPI, v1 Fixed contribute /probe-api/v1.
 // Add Bindings("github.com/generikvault/route") to use [ProvideFixed].
 type Fixed struct{}
 

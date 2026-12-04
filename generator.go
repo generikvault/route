@@ -17,70 +17,54 @@ type Option func(*generator.Config) error
 // character classes within a segment; a complete ** segment matches zero or
 // more directories.
 //
-// # Value providers
-//
 // Providers are exported functions in binding packages. Their signatures
 // supply handler arguments and method receivers. Providers can accept
 // context.Context, *http.Request, path inputs, and values from other providers.
 // They can return a typed value followed by an optional error.
 //
-// Bindings("github.com/generikvault/route") includes [ProvideFixed], [String],
-// [Int], [Bool], and [Float64]. Compatible providers from other packages take
-// priority over these basic providers.
+// Select github.com/generikvault/route for [ProvideFixed], [String], [Int],
+// [Bool], and [Float64]. Compatible custom providers take priority over these.
 //
 // A ByName suffix restricts a provider to matching argument names in kebab
 // case. A concrete name-and-type match takes priority over a generic name
 // match, followed by a type-only match. The best match must be unique.
-// Concrete matches use Go type identity. A generic provider must deliver its
-// single type parameter directly. For example, BodyByName[T any] can supply an
-// argument named body even when it has an anonymous struct type.
+// Concrete matches use Go type identity. Generic providers must deliver their
+// single type parameter directly.
 //
 // Dependencies are resolved recursively, in parameter order, before their
 // consumers. Within a request, arguments selecting the same provider and
 // concrete type share one value and one path contribution. Argument names
 // distinguish bindings only when the provider's Path uses {argname}.
-// This also applies to values used directly by the handler. Dependency cycles
-// cause generation errors.
+// Dependency cycles cause generation errors.
 //
 // An error-returning provider can supply the value by invoking a final
 // func(T) error callback synchronously and at most once. The provider decides
-// how to handle the error returned by the callback. Scopes open in dependency
-// order and unwind in reverse. Shared scopes remain open until all consumers
-// finish. Encoding starts after the providers return, so the response must
-// remain usable after cleanup. If a provider
-// returns nil without invoking its callback, a value-returning route supplies
-// the zero value of the handler's result type to ServeResult.
-//
-// # Provider paths
+// how to handle the callback's error. Shared scopes remain open until all
+// consumers finish. Encoding starts after providers return, so response values
+// must remain usable after cleanup. If a provider returns nil without invoking
+// its callback, ServeResult receives the zero value of the handler's result.
 //
 // A Path paragraph in provider GoDoc declares the full path contribution.
-// Literal segments can be combined, as in "Path: probe-api/v1". The
-// {argname} placeholder contributes the consuming argument name in kebab case.
-// A placeholder such as {id} passes one decoded segment to a string input named
-// id.
+// The {argname} placeholder contributes the consuming argument name in kebab
+// case; {id} passes a decoded segment to a string input named id.
 //
 // A final placeholder such as {tail...} passes zero or more decoded segments
 // to a []string input named tail. The provider must make the last path
-// contribution for the handler. With "Path: files/{tail...}", /files supplies
-// a nil slice and /files/a%2Fb/c supplies []string{"a/b", "c"}.
-//
-// # Responses and errors
+// contribution for the handler. No remaining segments supplies a nil slice;
+// encoded slashes are decoded within individual segments.
 //
 // Value-returning handlers require a ServeResult function in a binding package.
 // When present, the generated adapter uses it for every handler.
 //
 //	func ServeResult(w http.ResponseWriter, r *http.Request, run func() (any, error))
 //
-// ServeResult calls run once and synchronously. The callback binds arguments,
-// invokes the handler, and runs provider cleanup before returning. ServeResult
-// handles errors first and encodes a non-nil value on success. A typed nil
-// stored in any can be encoded, for example as JSON null. ServeResult also
-// handles serialization and write errors.
+// ServeResult calls run once and synchronously, handles its error before its
+// result, and handles serialization and write errors. A typed nil stored in any
+// remains a value for the encoder. The callback includes provider cleanup.
 //
-// ServeResult determines the response for a nil result as well, for example by
-// explicitly writing http.StatusNoContent. Without ServeResult,
-// a successful handler without a value produces an empty HTTP 200 response
-// and an error produces HTTP 500 with the error's message.
+// ServeResult also determines the response for a nil result. Without it, a
+// handler without a value produces an empty HTTP 200 response on success or
+// HTTP 500 with the error's message on failure.
 func Bindings(patterns ...string) Option {
 	return func(cfg *generator.Config) error {
 		cfg.Bindings = append(cfg.Bindings, patterns...)
