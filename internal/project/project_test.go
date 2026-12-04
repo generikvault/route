@@ -154,7 +154,8 @@ func Provide() dependency.Value { return dependency.Value{} }
 import "example.com/dependencies/shared"
 type Value = shared.Value
 `,
-		"shared/value.go": "package shared\ntype Value struct{}\n",
+		"shared/value.go":        "package shared\ntype Value struct{}\n",
+		"source/nested/extra.go": "package nested\nfunc Extra() {}\n",
 	} {
 		path := filepath.Join(root, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
@@ -164,7 +165,7 @@ type Value = shared.Value
 			t.Fatal(err)
 		}
 	}
-	p, err := Load(filepath.Join(root, "output"), []string{"./source"}, LoadOptions{})
+	p, err := Load(filepath.Join(root, "output"), []string{"./source", "./source/**", "example.com/dependencies/source"}, LoadOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,8 +173,28 @@ type Value = shared.Value
 	if shared == nil {
 		t.Fatal("transitive dependency types were not registered")
 	}
+	for _, tt := range []struct {
+		patterns []string
+		want     []string
+	}{
+		{[]string{"./source"}, []string{"Provide"}},
+		{[]string{"example.com/dependencies/source"}, []string{"Provide"}},
+		{[]string{"./source/**"}, []string{"Provide", "Extra"}},
+		{[]string{"./source", "./source/**"}, []string{"Provide", "Extra"}},
+		{[]string{"unknown"}, nil},
+		{nil, nil},
+	} {
+		var names []string
+		for fn := range p.Functions(p.InPackages(tt.patterns...)) {
+			names = append(names, fn.Func.Name())
+		}
+		if !slices.Equal(names, tt.want) {
+			t.Errorf("selection %q = %v, want %v", tt.patterns, names, tt.want)
+		}
+	}
+
 	var found bool
-	for fn := range p.Functions(InPackages("./source")) {
+	for fn := range p.Functions(p.InPackages("./source")) {
 		found = true
 		if fn.Decl == nil || fn.Decl.Body == nil || fn.Info == nil || !strings.Contains(fn.Doc, "Provide supplies") {
 			t.Fatalf("selected source metadata is missing: %+v", fn)

@@ -20,7 +20,6 @@ type Function struct {
 	Decl     *ast.FuncDecl
 	Info     *types.Info
 	FileSet  *token.FileSet
-	patterns map[string]bool
 }
 
 func (f Function) String() string {
@@ -30,11 +29,11 @@ func (f Function) String() string {
 // Filter selects a function or method for iteration.
 type Filter func(Function) bool
 
-// InPackages matches any of the supplied globs passed to Load.
-func InPackages(patterns ...string) Filter {
+// InPackages matches packages selected by any of the supplied globs passed to Load.
+func (p *Project) InPackages(patterns ...string) Filter {
 	return func(fn Function) bool {
 		for _, pattern := range patterns {
-			if fn.patterns[pattern] {
+			if p.selections[pattern][fn.Func.Pkg().Path()] {
 				return true
 			}
 		}
@@ -70,7 +69,8 @@ func (p *Project) Functions(filters ...Filter) iter.Seq[Function] {
 	}
 }
 
-func packageFunctions(pkg *packages.Package, patterns map[string]bool) []Function {
+// PackageFunctions returns declarations from a type-checked package, sorted by name.
+func PackageFunctions(pkg *packages.Package) []Function {
 	docs := make(map[*types.Func]string)
 	decls := make(map[*types.Func]*ast.FuncDecl)
 	for _, file := range pkg.Syntax {
@@ -85,10 +85,10 @@ func packageFunctions(pkg *packages.Package, patterns map[string]bool) []Functio
 			}
 		}
 	}
-	var functions []Function
+	functions := make([]Function, 0, len(decls))
 	add := func(fn *types.Func) {
 		functions = append(functions, Function{
-			Func: fn, Position: pkg.Fset.Position(fn.Pos()), Doc: docs[fn], patterns: patterns,
+			Func: fn, Position: pkg.Fset.Position(fn.Pos()), Doc: docs[fn],
 			Decl: decls[fn], Info: pkg.TypesInfo, FileSet: pkg.Fset,
 		})
 	}
@@ -108,27 +108,6 @@ func packageFunctions(pkg *packages.Package, patterns map[string]bool) []Functio
 	}
 	slices.SortFunc(functions, func(a, b Function) int { return strings.Compare(a.Func.FullName(), b.Func.FullName()) })
 	return functions
-}
-
-// AddPackage adds a type-checked package in the project's existing type universe.
-// selectPatterns associates each declaration with its source selection patterns.
-func (p *Project) AddPackage(pkg *packages.Package, selectPatterns func(token.Position) []string) error {
-	if p.packages[pkg.Types.Path()] != nil {
-		return fmt.Errorf("additional source package %q conflicts with a loaded package", pkg.Types.Path())
-	}
-	if p.packages == nil {
-		p.packages = make(map[string]*types.Package)
-	}
-	p.packages[pkg.Types.Path()] = pkg.Types
-	for _, fn := range packageFunctions(pkg, nil) {
-		fn.patterns = make(map[string]bool)
-		for _, pattern := range selectPatterns(fn.Position) {
-			fn.patterns[pattern] = true
-		}
-		p.functions = append(p.functions, fn)
-	}
-	slices.SortFunc(p.functions, func(a, b Function) int { return strings.Compare(a.Func.FullName(), b.Func.FullName()) })
-	return nil
 }
 
 // NamedFunction resolves an identifier, qualified symbol or method expression

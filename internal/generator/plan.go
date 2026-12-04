@@ -30,20 +30,6 @@ const (
 	bindCallback
 )
 
-type getterPlan struct {
-	project.Function
-	name     string
-	byName   bool
-	segments []providerSegment
-	value    types.Type
-	inputs   []bindingKind
-	callback bool
-	hasError bool
-	generic  bool
-	fallback bool
-	problem  string
-}
-
 type argumentPlan struct {
 	index     int
 	kind      bindingKind
@@ -80,47 +66,33 @@ var (
 	stringType = types.Typ[types.String]
 )
 
-func planRoutes(p *project.Project, cfg Config) (routingPlan, error) {
+func loadRoutingTypes(p *project.Project) routingTypes {
 	contextScope := p.Package("context").Scope()
 	httpScope := p.Package("net/http").Scope()
-	source := routingTypes{
+	return routingTypes{
 		context: contextScope.Lookup("Context").Type(),
 		request: types.NewPointer(httpScope.Lookup("Request").Type()),
 		writer:  httpScope.Lookup("ResponseWriter").Type(),
 	}
-	var plan routingPlan
-	var getters []getterPlan
-	var serveResult project.Function
-	runResult := types.NewSignatureType(nil, nil, nil, nil, types.NewTuple(
-		types.NewVar(0, nil, "", anyType),
-		types.NewVar(0, nil, "", errorType),
-	), false)
-	for decl := range p.Functions(project.InPackages(cfg.Bindings...), project.Exported, project.WithoutReceiver) {
-		switch decl.Func.Name() {
-		case "ServeResult":
-			if serveResult.Func != nil {
-				return plan, fmt.Errorf("duplicate ServeResult bindings: %s and %s", serveResult, decl)
-			}
-			if !matchesSignature(decl.Func.Signature(), []types.Type{source.writer, source.request, runResult}, nil) {
-				return plan, fmt.Errorf("%s: expected func(http.ResponseWriter, *http.Request, func() (any, error))", decl)
-			}
-			serveResult = decl
-		default:
-			getter := classifyGetter(decl, source)
-			getter.fallback = decl.Func.Pkg().Path() == routePackage
-			getters = append(getters, getter)
-		}
+}
+
+func planHandlers(declarations []project.Function, source routingTypes, bindings bindingPlan, cfg Config) (routingPlan, error) {
+	plan := routingPlan{
+		handlers:    make([]handlerPlan, 0, len(declarations)),
+		serveResult: bindings.serveResult.Func,
+		serveSource: bindings.serveResult,
 	}
-	plan.serveResult = serveResult.Func
-	plan.serveSource = serveResult
-	paths := make(map[string]project.Function)
-	used := make(map[string]bool)
-	for decl := range p.Functions(project.InPackages(cfg.Handlers...), project.Exported) {
+	paths := make(map[string]project.Function, len(declarations))
+	used := make(map[string]bool, len(cfg.QueryNames))
+	for _, decl := range declarations {
+		if !project.Exported(decl) {
+			continue
+		}
 		method := httpMethod(decl.Func.Name())
 		if method == "" {
 			continue
 		}
-		handler, err := planHandler(decl, method, source, getters, cfg, used)
+		handler, err := planHandler(decl, method, source, bindings.getters, cfg, used)
 		if err != nil {
 			return plan, err
 		}
@@ -178,144 +150,8 @@ func httpMethod(name string) string {
 	return ""
 }
 
-func matchesSignature(sig *types.Signature, inputs, outputs []types.Type) bool {
-	if sig.Variadic() || sig.TypeParams().Len() != 0 ||
-		sig.Params().Len() != len(inputs) || sig.Results().Len() != len(outputs) {
-		return false
-	}
-	for i, typ := range inputs {
-		if !types.Identical(sig.Params().At(i).Type(), typ) {
-			return false
-		}
-	}
-	for i, typ := range outputs {
-		if !types.Identical(sig.Results().At(i).Type(), typ) {
-			return false
-		}
-	}
-	return true
-}
-
-func classifyGetter(decl project.Function, source routingTypes) getterPlan {
-	g := getterPlan{Function: decl, name: decl.Func.Name()}
-	if base, found := strings.CutSuffix(g.name, "ByName"); found && base != "" {
-		g.name, g.byName = base, true
-	}
-	g.name = strcase.ToKebab(g.name)
-	sig := decl.Func.Signature()
-	segments, pathErr := providerPath(decl.Doc, sig.Params())
-	g.segments = segments
-	g.generic = sig.TypeParams().Len() != 0
-	if sig.Variadic() {
-		g.problem = "variadic getters are unsupported"
-	}
-	results := sig.Results()
-	if results.Len() > 0 && !types.Identical(results.At(0).Type(), errorType) {
-		g.value = results.At(0).Type()
-		g.hasError = results.Len() == 2 && types.Identical(results.At(1).Type(), errorType)
-		if results.Len() != 1 && !g.hasError {
-			g.problem = "expected a single value with an optional error result"
-		}
-	}
-	for i := 0; i < sig.Params().Len(); i++ {
-		param := sig.Params().At(i)
-		segment := slices.IndexFunc(segments, func(segment providerSegment) bool { return segment.input == i })
-		switch {
-		case types.Identical(param.Type(), source.context):
-			g.inputs = append(g.inputs, bindContext)
-		case types.Identical(param.Type(), source.request):
-			g.inputs = append(g.inputs, bindRequest)
-		case segment >= 0 && segments[segment].remainder:
-			g.inputs = append(g.inputs, bindRemainingPath)
-		case segment >= 0:
-			g.inputs = append(g.inputs, bindPathValue)
-		default:
-			callback, ok := param.Type().Underlying().(*types.Signature)
-			if i != sig.Params().Len()-1 || !ok || g.value != nil || results.Len() != 1 || !types.Identical(results.At(0).Type(), errorType) {
-				g.inputs = append(g.inputs, bindGetter)
-				continue
-			}
-			if callback.Params().Len() != 1 || !matchesSignature(callback, []types.Type{callback.Params().At(0).Type()}, []types.Type{errorType}) {
-				g.problem = "expected a final func(T) error callback and a single error result"
-				continue
-			}
-			g.value = callback.Params().At(0).Type()
-			g.callback = true
-			g.inputs = append(g.inputs, bindCallback)
-		}
-	}
-	if g.generic && (sig.TypeParams().Len() != 1 || g.value == nil || !types.Identical(g.value, sig.TypeParams().At(0))) {
-		g.problem = "generic getter must deliver its single type parameter directly"
-	}
-	if pathErr != nil {
-		g.problem = pathErr.Error()
-	}
-	return g
-}
-
-func chooseGetter(name string, typ types.Type, getters []getterPlan) (getterPlan, error) {
-	var best []getterPlan
-	priority := 0
-	var rejected []string
-	invalidCustom := false
-	normalized := strcase.ToKebab(name)
-	for _, g := range getters {
-		if g.value == nil || (g.byName && g.name != normalized) {
-			continue
-		}
-		if !g.generic && !types.Identical(g.value, typ) {
-			continue
-		}
-		if g.problem != "" {
-			rejected = append(rejected, fmt.Sprintf("%s: %s", g.Function, g.problem))
-			invalidCustom = invalidCustom || !g.fallback
-			continue
-		}
-		level := 1
-		if g.generic {
-			if g.byName {
-				level = 2
-			}
-			if _, err := types.Instantiate(nil, g.Func.Type(), []types.Type{typ}, true); err != nil {
-				rejected = append(rejected, fmt.Sprintf("%s: %v", g.Function, err))
-				continue
-			}
-		} else if g.byName {
-			level = 3
-		}
-		if !g.fallback {
-			level += 3
-		}
-		if level > priority {
-			best, priority = best[:0], level
-		}
-		if level == priority {
-			best = append(best, g)
-		}
-	}
-	if len(best) != 0 && best[0].fallback && invalidCustom {
-		best = nil
-	}
-	switch len(best) {
-	case 0:
-		details := ""
-		if len(rejected) != 0 {
-			details = ": " + strings.Join(rejected, "; ")
-		}
-		return getterPlan{}, fmt.Errorf("no compatible getter for %s %s%s", name, typ, details)
-	case 1:
-		return best[0], nil
-	default:
-		var names []string
-		for _, g := range best {
-			names = append(names, g.Function.String())
-		}
-		return getterPlan{}, fmt.Errorf("ambiguous getters for %s %s: %s", name, typ, strings.Join(names, "; "))
-	}
-}
-
 func planHandler(decl project.Function, method string, source routingTypes, getters []getterPlan, cfg Config, used map[string]bool) (handlerPlan, error) {
-	handler := handlerPlan{Function: decl, method: method}
+	handler := handlerPlan{Function: decl, method: method, arguments: make([]argumentPlan, 0, decl.Func.Signature().Params().Len()+1)}
 	sig := decl.Func.Signature()
 	if sig.Variadic() || sig.TypeParams().Len() != 0 || sig.RecvTypeParams().Len() != 0 {
 		return handler, fmt.Errorf("%s: variadic or generic handlers are unsupported", decl)
@@ -334,7 +170,7 @@ func planHandler(decl project.Function, method string, source routingTypes, gett
 			handler.result = results.At(0).Type()
 		}
 	}
-	var params []*types.Var
+	params := make([]*types.Var, 0, sig.Params().Len()+1)
 	if recv := sig.Recv(); recv != nil {
 		handler.receiver = true
 		params = append(params, recv)
@@ -488,6 +324,7 @@ func planQuery(typ types.Type) (queryPlan, error) {
 	if !ok {
 		return plan, fmt.Errorf("QueryByName requires a struct or pointer to a struct, got %s", typ)
 	}
+	plan.fields = make([]queryField, 0, fields.NumFields())
 	for i := 0; i < fields.NumFields(); i++ {
 		field := fields.Field(i)
 		if field.Embedded() {

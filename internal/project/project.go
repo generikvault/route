@@ -18,6 +18,7 @@ type Project struct {
 	destination destination
 	packages    map[string]*types.Package
 	functions   []Function
+	selections  map[string]map[string]bool
 }
 
 type destination struct {
@@ -151,7 +152,8 @@ func (p *Project) loadSources(patterns, imports []string, overlay map[string][]b
 	for _, pkg := range relevant {
 		addTypes(pkg.Types)
 	}
-	packagePatterns := make(map[*packages.Package]map[string]bool)
+	p.selections = make(map[string]map[string]bool)
+	selectedPackages := make(map[*packages.Package]bool)
 	for _, pattern := range patterns {
 		matched := false
 		var selected []*packages.Package
@@ -171,10 +173,11 @@ func (p *Project) loadSources(patterns, imports []string, overlay map[string][]b
 		}
 		for _, pkg := range selected {
 			matched = true
-			if packagePatterns[pkg] == nil {
-				packagePatterns[pkg] = make(map[string]bool)
+			if p.selections[pattern] == nil {
+				p.selections[pattern] = make(map[string]bool)
 			}
-			packagePatterns[pkg][pattern] = true
+			p.selections[pattern][pkg.PkgPath] = true
+			selectedPackages[pkg] = true
 		}
 		if !matched {
 			return fmt.Errorf("package pattern %q matched no usable packages for the active build", pattern)
@@ -182,8 +185,8 @@ func (p *Project) loadSources(patterns, imports []string, overlay map[string][]b
 	}
 	slices.SortFunc(relevant, func(a, b *packages.Package) int { return strings.Compare(a.PkgPath, b.PkgPath) })
 	for _, pkg := range relevant {
-		if patterns := packagePatterns[pkg]; patterns != nil {
-			p.functions = append(p.functions, packageFunctions(pkg, patterns)...)
+		if selectedPackages[pkg] {
+			p.functions = append(p.functions, PackageFunctions(pkg)...)
 		}
 	}
 	return nil

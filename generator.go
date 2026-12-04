@@ -142,12 +142,13 @@ func QueryByName(name string) Option {
 // unspecified schemas. Use [OpenAPIPackagePrefix] to customize schema names.
 func OpenAPI() Option {
 	return func(cfg *generator.Config) error {
-		cfg.OpenAPI = true
+		openapi.Enable(cfg)
 		return nil
 	}
 }
 
-// OpenAPIPackagePrefix overrides the package prefix of OpenAPI schema names.
+// OpenAPIPackagePrefix enables OpenAPI generation and overrides the package
+// prefix of schema names.
 // Pattern is a glob matching full Go import paths.
 // The first matching rule wins.
 // Prefix must be ASCII PascalCase or empty to omit the package prefix.
@@ -155,12 +156,7 @@ func OpenAPI() Option {
 // Use distinct prefixes when packages would otherwise produce conflicting names.
 func OpenAPIPackagePrefix(pattern, prefix string) Option {
 	return func(cfg *generator.Config) error {
-		rule, err := openapi.NewPrefixRule(pattern, prefix)
-		if err != nil {
-			return err
-		}
-		cfg.OpenAPIPrefixes = append(cfg.OpenAPIPrefixes, rule)
-		return nil
+		return openapi.PackagePrefix(cfg, pattern, prefix)
 	}
 }
 
@@ -171,7 +167,7 @@ func OpenAPIPackagePrefix(pattern, prefix string) Option {
 //
 // Call Generate from a go:generate command run in the destination package.
 func Generate(options ...Option) error {
-	cfg := generator.Config{QueryNames: make(map[string]bool)}
+	cfg := generator.NewConfig()
 	for _, option := range options {
 		if option == nil {
 			return fmt.Errorf("nil generation option")

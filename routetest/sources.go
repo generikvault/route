@@ -8,7 +8,6 @@ import (
 	"go/types"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/generikvault/route/internal/generator"
 	"github.com/generikvault/route/internal/project"
@@ -19,12 +18,17 @@ type declarationSource struct {
 	filename, content string
 }
 
-// All declarations for a generation share one package. The first planner
-// schedules its type check after loading; later planners append their syntax.
-func planDeclaration(source, role string, outputEnabled func() bool) func(*generator.PlanState) error {
+type declarationInput struct {
+	pkg  *packages.Package
+	file *ast.File
+}
+
+// All declarations for a generation share one package. Planners collect their
+// syntax and imports; source hooks type-check them together after loading.
+func (input *declarationInput) plan(source, role string, outputEnabled func() bool) func(*generator.PlanState) error {
 	return func(state *generator.PlanState) error {
 		if !outputEnabled() {
-			return fmt.Errorf("in-memory sources require an output callback")
+			return fmt.Errorf("in-memory sources require a test output emitter")
 		}
 		var pkg *packages.Package
 		for _, candidate := range state.Packages {
@@ -36,9 +40,6 @@ func planDeclaration(source, role string, outputEnabled func() bool) func(*gener
 		if pkg == nil {
 			pkg = &packages.Package{PkgPath: "route.example", Fset: token.NewFileSet()}
 			state.Packages = append(state.Packages, pkg)
-			state.AfterLoad = append(state.AfterLoad, func(state *generator.PlanState) error {
-				return checkDeclarations(state.Project, pkg)
-			})
 		}
 		file, err := parseDeclaration(pkg.Fset, declarationSource{
 			filename: fmt.Sprintf("%s_%d.go", role, len(pkg.Syntax)+1),
@@ -54,14 +55,44 @@ func planDeclaration(source, role string, outputEnabled func() bool) func(*gener
 				state.LoadOptions.Imports = append(state.LoadOptions.Imports, path)
 			}
 		}
-		state.Patterns = slices.DeleteFunc(state.Patterns, func(pattern string) bool {
-			return pattern == "routetest:"+role
-		})
+		input.pkg, input.file = pkg, file
 		return nil
 	}
 }
 
+// extend selects declarations by their source AST, independently of filenames.
+func (input *declarationInput) extend(state *generator.PlanState, selected *generator.Sources, role string) error {
+	if input.pkg.Types == nil {
+		if err := checkDeclarations(state.Project, input.pkg); err != nil {
+			return err
+		}
+		functions := project.PackageFunctions(input.pkg)
+		if state.Declarations == nil {
+			state.Declarations = make(map[*ast.FuncDecl]project.Function, len(functions))
+		}
+		for _, fn := range functions {
+			state.Declarations[fn.Decl] = fn
+		}
+	}
+	declarations := &selected.Handlers
+	if role == "bindings" {
+		declarations = &selected.Bindings
+	}
+	*declarations = slices.Grow(*declarations, len(input.file.Decls))
+	for _, decl := range input.file.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok {
+			if function, exists := state.Declarations[fn]; exists {
+				*declarations = append(*declarations, function)
+			}
+		}
+	}
+	return nil
+}
+
 func checkDeclarations(p *project.Project, pkg *packages.Package) error {
+	if p.Package(pkg.PkgPath) != nil {
+		return fmt.Errorf("additional source package %q conflicts with a loaded package", pkg.PkgPath)
+	}
 	info := &types.Info{
 		Types: make(map[ast.Expr]types.TypeAndValue), Defs: make(map[*ast.Ident]types.Object),
 		Uses: make(map[*ast.Ident]types.Object), Selections: make(map[*ast.SelectorExpr]*types.Selection),
@@ -81,10 +112,7 @@ func checkDeclarations(p *project.Project, pkg *packages.Package) error {
 		return err
 	}
 	pkg.Types, pkg.TypesInfo = typed, info
-	return p.AddPackage(pkg, func(position token.Position) []string {
-		role, _, _ := strings.Cut(position.Filename, "_")
-		return []string{"routetest:" + role}
-	})
+	return nil
 }
 
 type sourceImporter func(string) (*types.Package, error)

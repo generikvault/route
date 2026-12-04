@@ -87,13 +87,31 @@ func GetNews(resource Resource)
 	}
 }
 
+func TestHandlerDeclarationsAreNotBindings(t *testing.T) {
+	var output bytes.Buffer
+	err := route.Generate(
+		routetest.Handlers(`
+type Resource struct{}
+func NewResource() Resource
+func Get(resource Resource)
+`),
+		routetest.OutputGo(&output),
+	)
+	if err == nil || !strings.Contains(err.Error(), "no compatible getter") {
+		t.Fatalf("handler source supplied a provider: %v", err)
+	}
+	if output.Len() != 0 {
+		t.Fatalf("output after failure: %s", output.String())
+	}
+}
+
 func TestDeclarationOptionsCanBeReorderedAndReused(t *testing.T) {
 	var output bytes.Buffer
 	options := []route.Option{
-		routetest.OutputGo(&output, "serveGet"),
 		// The handler refers to a type declared by a later option.
 		routetest.Handlers(`func Get(resource Resource)`),
 		routetest.Bindings(`type Resource struct{}; func NewResource() Resource`),
+		routetest.OutputGo(&output, "serveGet"),
 	}
 	var first string
 	for i := 0; i < 2; i++ {
@@ -214,7 +232,7 @@ func TestOutputErrors(t *testing.T) {
 			t.Fatal("invalid option accepted")
 		}
 	}
-	if err := route.Generate(routetest.Handlers(`func Get()`)); err == nil || !strings.Contains(err.Error(), "output callback") {
+	if err := route.Generate(routetest.Handlers(`func Get()`)); err == nil || !strings.Contains(err.Error(), "test output emitter") {
 		t.Fatalf("signature sources without redirection: %v", err)
 	}
 	if err := route.Generate(routetest.Handlers(`func Get()`), routetest.OutputOpenAPI(io.Discard)); err == nil || !strings.Contains(err.Error(), "route.OpenAPI") {
@@ -259,6 +277,59 @@ func TestOutputGoSelection(t *testing.T) {
 			}
 			if len(tt.functions) > 1 && !strings.HasPrefix(output.String(), "func Handler(") {
 				t.Fatalf("functions not in file order:\n%s", output.String())
+			}
+		})
+	}
+}
+
+func TestOpenAPIOptionsOrderAndReuse(t *testing.T) {
+	enable := route.OpenAPI()
+	prefix := route.OpenAPIPackagePrefix("route.example", "API")
+	bindings := routetest.Bindings(`
+import "encoding/json"
+import "net/http"
+type Response struct { Title string }
+func ServeResult(w http.ResponseWriter, r *http.Request, run func() (any, error)) {
+    value, err := run()
+    if err != nil {
+        http.Error(w, err.Error(), http.StatusInternalServerError)
+        return
+    }
+    w.Header().Set("Content-Type", "application/json")
+    json.NewEncoder(w).Encode(value)
+}
+`)
+	handlers := routetest.Handlers(`func Get() Response`)
+	for _, tt := range []struct {
+		name       string
+		options    []route.Option
+		wantSchema string
+	}{
+		{"prefix before enable", []route.Option{prefix, enable}, "APIResponse:"},
+		{"prefix after repeated enable", []route.Option{enable, prefix, enable}, "APIResponse:"},
+		{"independent configuration", []route.Option{enable}, "ExampleResponse:"},
+		{"prefix enables generation", []route.Option{prefix}, "APIResponse:"},
+		{"prefix rules accumulate", []route.Option{prefix, route.OpenAPIPackagePrefix("route.example", "Other")}, "APIResponse:"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var output bytes.Buffer
+			options := append([]route.Option{bindings, handlers}, tt.options...)
+			options = append(options, routetest.OutputOpenAPI(&output))
+			var first string
+			for run := 0; run < 2; run++ {
+				output.Reset()
+				err := route.Generate(options...)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !strings.Contains(output.String(), tt.wantSchema) {
+					t.Fatalf("missing schema %q:\n%s", tt.wantSchema, output.String())
+				}
+				if run == 0 {
+					first = output.String()
+				} else if output.String() != first {
+					t.Fatalf("reusing options changed output:\n%s", output.String())
+				}
 			}
 		})
 	}

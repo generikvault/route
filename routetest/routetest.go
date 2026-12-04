@@ -16,6 +16,8 @@ import (
 
 	"github.com/generikvault/route"
 	"github.com/generikvault/route/internal/generator"
+	"github.com/generikvault/route/internal/openapi"
+	"github.com/generikvault/route/internal/project"
 )
 
 // Bindings adds Go provider declarations. Handlers and Bindings declarations
@@ -35,13 +37,11 @@ func declarations(source, role string) route.Option {
 		source = "package example\n" + source
 	}
 	return func(cfg *generator.Config) error {
-		pattern := "routetest:" + role
-		if role == "bindings" {
-			cfg.Bindings = append(cfg.Bindings, pattern)
-		} else {
-			cfg.Handlers = append(cfg.Handlers, pattern)
-		}
-		cfg.Planners = append(cfg.Planners, planDeclaration(source, role, func() bool { return cfg.Output != nil }))
+		input := &declarationInput{}
+		cfg.Planners = append(cfg.Planners, input.plan(source, role, func() bool { return hasOutputEmitter(cfg) }))
+		cfg.ExtendSources = append(cfg.ExtendSources, func(state *generator.PlanState, selected *generator.Sources) error {
+			return input.extend(state, selected, role)
+		})
 		return nil
 	}
 }
@@ -54,11 +54,12 @@ func declarations(source, role string) route.Option {
 // Use os.Stdout for Go examples and a bytes.Buffer for assertions. Resolution,
 // requirements and emission use the normal generator. The result is not
 // compiled: signature-only declarations have no executable implementation.
-// The last output option wins. Generation errors leave w untouched; writer
+// Place output options after all emitter options. The last output option wins.
+// Generation errors leave w untouched; writer
 // errors may leave partial output, following io.Writer's usual contract.
 func OutputGo(w io.Writer, functions ...string) route.Option {
 	functions = slices.Clone(functions)
-	return output(w, func(goSource, _ []byte) ([]byte, error) {
+	return output(w, generator.GoFileName, func(goSource []byte) ([]byte, error) {
 		if len(functions) == 0 {
 			return goSource, nil
 		}
@@ -87,7 +88,7 @@ func OutputGo(w io.Writer, functions ...string) route.Option {
 			buffer.WriteByte('\n')
 		}
 		if len(remaining) != 0 {
-			var names []string
+			names := make([]string, 0, len(remaining))
 			for name := range remaining {
 				names = append(names, name)
 			}
@@ -99,33 +100,79 @@ func OutputGo(w io.Writer, functions ...string) route.Option {
 }
 
 // OutputOpenAPI redirects the complete generated specification to w instead of
-// writing files. Enable specification generation separately with route.OpenAPI.
-// As with OutputGo, the last output option wins and generated Go is not compiled.
+// writing files. Enable generation with route.OpenAPI or route.OpenAPIPackagePrefix.
+// Place it after all emitter options. As with OutputGo, the last output option
+// wins and generated Go is not compiled.
 func OutputOpenAPI(w io.Writer) route.Option {
-	return output(w, func(_, specification []byte) ([]byte, error) {
+	return output(w, openapi.FileName, func(specification []byte) ([]byte, error) {
 		if specification == nil {
-			return nil, fmt.Errorf("routetest.OutputOpenAPI: requires route.OpenAPI()")
+			return nil, fmt.Errorf("routetest.OutputOpenAPI: requires route.OpenAPI() or route.OpenAPIPackagePrefix()")
 		}
 		return specification, nil
 	})
 }
 
-func output(w io.Writer, render func(goSource, specification []byte) ([]byte, error)) route.Option {
+type outputEmitter struct {
+	config   *generator.Config
+	emitters []generator.Emitter
+	writer   io.Writer
+	name     string
+	render   func([]byte) ([]byte, error)
+}
+
+func hasOutputEmitter(cfg *generator.Config) bool {
+	for _, candidate := range cfg.Emitters {
+		if _, ok := candidate.(*outputEmitter); ok {
+			return true
+		}
+	}
+	return false
+}
+
+func (output *outputEmitter) Emit(p *project.Project, analysis generator.Analysis) ([]generator.Artifact, error) {
+	if len(output.config.Emitters) != 1 || output.config.Emitters[0] != output {
+		return nil, fmt.Errorf("routetest: output options must follow all emitter options")
+	}
+	artifacts, err := generator.EmitAll(p, analysis, output.emitters...)
+	if err != nil {
+		return nil, err
+	}
+	var source []byte
+	for _, artifact := range artifacts {
+		if artifact.Name == output.name {
+			source = artifact.Content
+			break
+		}
+	}
+	if source == nil && output.name == generator.GoFileName {
+		return nil, fmt.Errorf("routetest.OutputGo: no Go emitter configured")
+	}
+	content, err := output.render(source)
+	if err != nil {
+		return nil, err
+	}
+	n, err := output.writer.Write(content)
+	if err == nil && n != len(content) {
+		err = io.ErrShortWrite
+	}
+	return nil, err
+}
+
+func output(w io.Writer, name string, render func([]byte) ([]byte, error)) route.Option {
 	return func(cfg *generator.Config) error {
 		if w == nil {
 			return fmt.Errorf("routetest: nil output writer")
 		}
-		cfg.Output = func(goSource, specification []byte) error {
-			content, err := render(goSource, specification)
-			if err != nil {
-				return err
+		emitters := cfg.Emitters
+		if len(emitters) == 1 {
+			if previous, ok := emitters[0].(*outputEmitter); ok {
+				emitters = previous.emitters
 			}
-			n, err := w.Write(content)
-			if err == nil && n != len(content) {
-				return io.ErrShortWrite
-			}
-			return err
 		}
+		cfg.Emitters = []generator.Emitter{&outputEmitter{
+			config: cfg, emitters: slices.Clone(emitters), writer: w,
+			name: name, render: render,
+		}}
 		return nil
 	}
 }

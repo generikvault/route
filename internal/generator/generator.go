@@ -2,11 +2,12 @@
 package generator
 
 import (
+	"cmp"
 	"fmt"
+	"go/ast"
 	"os"
 	"slices"
 
-	"github.com/generikvault/route/internal/openapi"
 	"github.com/generikvault/route/internal/project"
 	"golang.org/x/tools/go/packages"
 )
@@ -15,36 +16,51 @@ const (
 	routePackage  = "github.com/generikvault/route"
 	routerPackage = routePackage + "/router"
 	generatorName = "route.Generate"
-	generatedFile = "route_generated.go"
+	// GoFileName identifies the generated routing factory.
+	GoFileName = "route_generated.go"
 )
 
 // Config selects source packages and controls generated routing and documentation.
 type Config struct {
 	Bindings, Handlers []string
-	OpenAPI            bool
 	QueryNames         map[string]bool
-	OpenAPIPrefixes    []openapi.PrefixRule
 	ProviderPrefixes   [][]ProviderRequirement
 	// Planners extend preparation before the project is loaded.
 	Planners []func(*PlanState) error
-	// Output replaces filesystem output after successful analysis and emission.
-	Output func(goSource, specification []byte) error
+	// ExtendSources adds declarations after loading and before route analysis.
+	ExtendSources []func(*PlanState, *Sources) error
+	// Emitters generate all artifacts from the completed routing plan.
+	Emitters []Emitter
 }
 
-// PlanState holds preparation shared by planners for one generation. Packages
-// collects programmatic package inputs; AfterLoad can resolve their types against
-// Project before the normal route analysis begins.
+// NewConfig initializes generation with the standard Go emitter.
+func NewConfig() Config {
+	return Config{
+		QueryNames: make(map[string]bool),
+		Emitters:   []Emitter{goEmitter{}},
+	}
+}
+
+// Sources holds the declarations selected for route analysis.
+// A declaration may participate in both roles.
+type Sources struct {
+	Bindings, Handlers []project.Function
+}
+
+// PlanState holds preparation shared by hooks for one generation. Packages
+// collects programmatic package inputs; Project is available to ExtendSources.
 type PlanState struct {
 	Patterns    []string
 	LoadOptions project.LoadOptions
 	Packages    []*packages.Package
 	Project     *project.Project
-	AfterLoad   []func(*PlanState) error
+	// Declarations caches programmatic declarations by their source AST.
+	Declarations map[*ast.FuncDecl]project.Function
 }
 
 // Generate analyzes source packages and writes the generated routing factory.
 func Generate(cfg Config) error {
-	if len(cfg.Handlers) == 0 {
+	if len(cfg.Handlers) == 0 && len(cfg.ExtendSources) == 0 {
 		return fmt.Errorf("configure at least one handler package with Handlers")
 	}
 	dir, err := os.Getwd()
@@ -52,13 +68,15 @@ func Generate(cfg Config) error {
 		return err
 	}
 	state := PlanState{
-		Patterns: append(slices.Clone(cfg.Handlers), cfg.Bindings...),
+		Patterns: make([]string, 0, len(cfg.Handlers)+len(cfg.Bindings)),
 		LoadOptions: project.LoadOptions{
 			Imports:         []string{"context", "net/http"},
-			GeneratedGoFile: generatedFile,
+			GeneratedGoFile: GoFileName,
 			Generator:       generatorName,
 		},
 	}
+	state.Patterns = append(state.Patterns, cfg.Handlers...)
+	state.Patterns = append(state.Patterns, cfg.Bindings...)
 	for _, planner := range cfg.Planners {
 		if err := planner(&state); err != nil {
 			return err
@@ -69,43 +87,35 @@ func Generate(cfg Config) error {
 		return err
 	}
 	state.Project = sources
-	for _, planner := range state.AfterLoad {
-		if err := planner(&state); err != nil {
+	selected := Sources{
+		Bindings: slices.Collect(sources.Functions(sources.InPackages(cfg.Bindings...))),
+		Handlers: slices.Collect(sources.Functions(sources.InPackages(cfg.Handlers...))),
+	}
+	for _, extend := range cfg.ExtendSources {
+		if err := extend(&state, &selected); err != nil {
 			return err
 		}
 	}
-	plan, err := planRoutes(sources, cfg)
-	if err != nil {
-		return err
-	}
-	var specification []byte
-	if cfg.OpenAPI {
-		specification, err = openapi.Emit(sources.ModuleName(), plan.openAPIHandlers(), plan.serveSource, cfg.OpenAPIPrefixes...)
-		if err != nil {
-			return fmt.Errorf("generate %s: %w", openapi.FileName, err)
-		}
-		if cfg.Output == nil {
-			if err := sources.CheckGenerated(openapi.FileName, openapi.Header, generatorName); err != nil {
-				return err
+	for _, declarations := range [][]project.Function{selected.Bindings, selected.Handlers} {
+		slices.SortFunc(declarations, func(a, b project.Function) int {
+			if order := cmp.Compare(a.Func.Pkg().Path(), b.Func.Pkg().Path()); order != 0 {
+				return order
 			}
-		}
+			return cmp.Compare(a.Func.FullName(), b.Func.FullName())
+		})
 	}
-	file, err := sources.NewGoFile()
+	types := loadRoutingTypes(sources)
+	bindings, err := planBindings(selected.Bindings, types)
 	if err != nil {
 		return err
 	}
-	content, err := emitRoutes(file, plan)
+	plan, err := planHandlers(selected.Handlers, types, bindings, cfg)
 	if err != nil {
 		return err
 	}
-	if cfg.Output != nil {
-		return cfg.Output(content, specification)
-	}
-	if err := sources.WriteGoFile(content); err != nil {
+	artifacts, err := EmitAll(sources, plan.analysis(), cfg.Emitters...)
+	if err != nil {
 		return err
 	}
-	if cfg.OpenAPI {
-		return sources.WriteFile(openapi.FileName, specification)
-	}
-	return nil
+	return outputArtifacts(sources, artifacts)
 }
