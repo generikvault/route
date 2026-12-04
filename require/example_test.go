@@ -13,6 +13,7 @@ import (
 // the handler signature. Repeated dependencies count only once.
 func ExampleProviderPrefix() {
 	err := route.Generate(
+		routetest.Synthetic(),
 		routetest.Bindings(`
 type User struct{}
 type V2 struct{}

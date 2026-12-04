@@ -12,6 +12,7 @@ func TestSourceConfigurationCanBeReused(t *testing.T) {
 	cfg := routing.NewConfig()
 	var output bytes.Buffer
 	for _, option := range []func(*generator.Config) error{
+		Synthetic(),
 		Bindings("type Resource struct{}; func NewResource() Resource"),
 		Handlers("func Get(resource Resource)"),
 		OutputGo(&output, "serveGet"),

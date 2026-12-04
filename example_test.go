@@ -82,6 +82,7 @@ func GetStatus(probeAPI, v1 route.Fixed)
 // provider can supply a body whose anonymous type is declared by the handler.
 func ExampleBindings_byName() {
 	err := route.Generate(
+		routetest.Synthetic(),
 		routetest.Bindings(`
 func String() string
 func TokenByName() string
@@ -111,6 +112,7 @@ func BodyByName[T any]() T
 // share the same resolved provider value within a request.
 func ExampleBindings_dependencies() {
 	err := route.Generate(
+		routetest.Synthetic(),
 		routetest.Bindings(`
 type DB struct{}
 type User struct{}
@@ -140,6 +142,7 @@ func CurrentUser(db *DB) User
 // the handler run. Implementations perform cleanup after their callback returns.
 func ExampleBindings_scopes() {
 	err := route.Generate(
+		routetest.Synthetic(),
 		routetest.Bindings(`
 type DB struct{}
 type Tx struct{}
@@ -170,6 +173,7 @@ func Transaction(db *DB, use func(*Tx) error) error
 // make the final path contribution and receives all remaining decoded segments.
 func ExampleBindings_paths() {
 	err := route.Generate(
+		routetest.Synthetic(),
 		routetest.Bindings(`
 type API struct{}
 // Path: api/v1
@@ -206,6 +210,7 @@ func FilesByName(tail []string) []string
 // handles the returned error and serializes the value after provider cleanup.
 func ExampleBindings_results() {
 	err := route.Generate(
+		routetest.Synthetic(),
 		routetest.Bindings(`
 import "net/http"
 type News struct { Title string }
@@ -233,6 +238,7 @@ func ServeResult(w http.ResponseWriter, r *http.Request, run func() (any, error)
 // arguments come directly from the current request and need no providers.
 func ExampleHandlers() {
 	err := route.Generate(
+		routetest.Synthetic(),
 		routetest.Bindings(`
 type Controller struct{}
 func NewController() *Controller
@@ -262,6 +268,7 @@ func (controller *Controller) Get(ctx context.Context, request *http.Request)
 // Pointer fields are optional; slices collect repeated query values.
 func ExampleQueryByName() {
 	err := route.Generate(
+		routetest.Synthetic(),
 		route.QueryByName("filter"),
 		routetest.Handlers(`func Get(filter struct { Limit *int; Labels []string })`),
 		routetest.OutputGo(os.Stdout, "serveGet"),

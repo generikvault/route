@@ -50,6 +50,7 @@ func GetNews(ctx context.Context, resource Resource, query struct { Limit int })
 func TestGenericSignatureAndReceiver(t *testing.T) {
 	var output bytes.Buffer
 	err := route.Generate(
+		routetest.Synthetic(),
 		routetest.Bindings(`
 type Controller struct{}
 func NewController() *Controller
@@ -71,6 +72,7 @@ func BodyByName[T any]() T
 func TestSourceRoles(t *testing.T) {
 	var output bytes.Buffer
 	err := route.Generate(
+		routetest.Synthetic(),
 		routetest.Bindings(`
 type Resource struct{}
 func GetResource() Resource
@@ -91,6 +93,7 @@ func GetNews(resource Resource)
 func TestHandlerDeclarationsAreNotBindings(t *testing.T) {
 	var output bytes.Buffer
 	err := route.Generate(
+		routetest.Synthetic(),
 		routetest.Handlers(`
 type Resource struct{}
 func NewResource() Resource
@@ -109,6 +112,7 @@ func Get(resource Resource)
 func TestDeclarationOptionsCanBeReorderedAndReused(t *testing.T) {
 	var output bytes.Buffer
 	options := []route.Option{
+		routetest.Synthetic(),
 		// The handler refers to a type declared by a later option.
 		routetest.Handlers(`func Get(resource Resource)`),
 		routetest.Bindings(`type Resource struct{}; func NewResource() Resource`),
@@ -149,7 +153,9 @@ func TestErrorsLeaveOutputEmpty(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var output bytes.Buffer
-			err := route.Generate(append(tt.options, routetest.OutputGo(&output, "Handler"))...)
+			options := append([]route.Option{routetest.Synthetic()}, tt.options...)
+			options = append(options, routetest.OutputGo(&output, "Handler"))
+			err := route.Generate(options...)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("expected %q, got %v", tt.want, err)
 			}
@@ -223,20 +229,20 @@ func (shortWriter) Write([]byte) (int, error) { return 0, nil }
 func TestOutputErrors(t *testing.T) {
 	want := errors.New("writer failed")
 	for _, writer := range []io.Writer{failingWriter{want}, shortWriter{}} {
-		err := route.Generate(routetest.Handlers(`func Get()`), routetest.OutputGo(writer, "Handler"))
+		err := route.Generate(routetest.Synthetic(), routetest.Handlers(`func Get()`), routetest.OutputGo(writer, "Handler"))
 		if !errors.Is(err, want) && !errors.Is(err, io.ErrShortWrite) {
 			t.Fatalf("unexpected error: %v", err)
 		}
 	}
 	for _, option := range []route.Option{routetest.OutputGo(nil), routetest.OutputOpenAPI(nil)} {
-		if err := route.Generate(option); err == nil {
+		if err := route.Generate(routetest.Synthetic(), option); err == nil {
 			t.Fatal("invalid option accepted")
 		}
 	}
-	if err := route.Generate(routetest.Handlers(`func Get()`)); err == nil || !strings.Contains(err.Error(), "test output emitter") {
+	if err := route.Generate(routetest.Synthetic(), routetest.Handlers(`func Get()`)); err == nil || !strings.Contains(err.Error(), "test output emitter") {
 		t.Fatalf("signature sources without redirection: %v", err)
 	}
-	if err := route.Generate(routetest.Handlers(`func Get()`), routetest.OutputOpenAPI(io.Discard)); err == nil || !strings.Contains(err.Error(), "openapi.Enable") {
+	if err := route.Generate(routetest.Synthetic(), routetest.Handlers(`func Get()`), routetest.OutputOpenAPI(io.Discard)); err == nil || !strings.Contains(err.Error(), "openapi.Enable") {
 		t.Fatalf("OpenAPI without enabling generation: %v", err)
 	}
 }
@@ -254,6 +260,7 @@ func TestOutputGoSelection(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var output bytes.Buffer
 			err := route.Generate(
+				routetest.Synthetic(),
 				routetest.Handlers(`func Get(); func Post()`),
 				routetest.OutputGo(&output, tt.functions...),
 			)

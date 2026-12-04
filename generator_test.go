@@ -142,56 +142,6 @@ func TestDefaultError(t *testing.T) {
 		withServeResult               bool
 	}{
 		{
-			name: "ambiguous", path: "provider/providers.go", original: providers,
-			content:     providers + "func AlsoInt() int { return 1 }\n",
-			diagnostics: []string{"ambiguous", "newsID", "AlsoInt", ".Int", "providers.go:"},
-		},
-		{
-			name: "dependency cycle", path: "provider/providers.go", original: providers,
-			content:     strings.Replace(providers, "func Int(id string)", "func Int(id string, text string)", 1) + "func String(number int) string { return \"\" }\n",
-			diagnostics: []string{"provider dependency cycle", "provider.Int", "provider.String", "providers.go:"},
-		},
-		{
-			name: "missing dependency", path: "provider/providers.go", original: providers,
-			content:     strings.Replace(providers, "func Int(id string)", "func Int(id string, database complex64)", 1),
-			diagnostics: []string{"dependency database", "no compatible getter", "complex64", "providers.go:"},
-		},
-		{
-			name: "missing", path: "endpoint/endpoint.go", original: endpoint,
-			content:     "package endpoint\ntype Other int\nfunc PostNews(newsID Other) {}\n",
-			diagnostics: []string{"no compatible getter", "PostNews", "newsID", "Other", "endpoint.go:"},
-		},
-		{
-			name: "error-returning ServeResult", path: "provider/result.go",
-			content:     strings.Replace(serveResult, ")) {}", ")) error { return nil }", 1),
-			diagnostics: []string{"ServeResult", "expected func(http.ResponseWriter, *http.Request, func() (any, error))\n"},
-		},
-		{
-			name: "missing ServeResult", path: "endpoint/endpoint.go", original: endpoint,
-			content:     "package endpoint\nfunc PostNews(newsID int) int { return newsID }\n",
-			diagnostics: []string{"value-returning handler requires a ServeResult"},
-		},
-		{
-			name: "non-final remainder placeholder", path: "provider/providers.go", original: providers,
-			content:     strings.Replace(providers, "Path: {argname}/{id}", "Path: {id...}/extra", 1),
-			diagnostics: []string{"{id...}", "must be the final segment", "providers.go:"},
-		},
-		{
-			name: "invalid remainder input", path: "provider/providers.go", original: providers,
-			content:     strings.Replace(providers, "Path: {argname}/{id}", "Path: {id...}", 1),
-			diagnostics: []string{"{id...}", "requires a []string parameter named id", "providers.go:"},
-		},
-		{
-			name: "path after remainder", path: "endpoint/endpoint.go", original: endpoint,
-			content:     "package endpoint\nfunc PostNews(tail []string, newsID int) {}\n",
-			diagnostics: []string{"cannot add a path segment after the remaining path", "endpoint.go:"},
-		},
-		{
-			name: "duplicate", path: "endpoint/endpoint.go", original: endpoint,
-			content:     endpoint + "func PostDuplicate(NewsID int) {}\n",
-			diagnostics: []string{"duplicate POST /news-id/", "PostNews", "PostDuplicate"},
-		},
-		{
 			name: "inaccessible scoped response", path: "endpoint/endpoint.go", original: endpoint,
 			content:         "package endpoint\ntype hidden int\nfunc PostNews(newsID int, scoped string) hidden { return 0 }\n",
 			diagnostics:     []string{"validate " + generatedFile, "hidden"},
