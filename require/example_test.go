@@ -49,12 +49,14 @@ func NewResource(user User, api V2) Resource
 
 func ExampleProviderPrefix_missing() {
 	err := route.Generate(
-		route.Bindings("github.com/generikvault/route"),
+		routetest.Synthetic(),
+		routetest.Bindings(`// Path: {argname}/{value}
+func Int(value string) int`),
 		routetest.Handlers(`func GetNews(newsID int)`),
 		require.ProviderPrefix(require.ExactlyOne(require.Type[string]())),
 		routetest.OutputGo(os.Stdout, "Handler"),
 	)
 	fmt.Println(err)
 	// Output:
-	// route.example.GetNews at handlers_1.go:2:6: provider prefix requirement 1: expected exactly one binding matching string, found 0
+	// route.example.GetNews at handlers_2.go:2:6: provider prefix requirement 1: expected exactly one binding matching string, found 0
 }

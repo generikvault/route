@@ -1,15 +1,16 @@
 package require_test
 
 import (
-	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
+	"bytes"
+	"go/parser"
+	"go/token"
 	"strings"
 	"testing"
 
 	"github.com/generikvault/route"
+	"github.com/generikvault/route/internal/generator"
 	"github.com/generikvault/route/require"
+	"github.com/generikvault/route/routetest"
 )
 
 func TestInvalidRequirements(t *testing.T) {
@@ -29,89 +30,59 @@ func TestInvalidRequirements(t *testing.T) {
 	}
 }
 
-func TestGenerateProviderPrefix(t *testing.T) {
-	dir := t.TempDir()
-	module, err := filepath.Abs("..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	write := func(name, content string) {
-		t.Helper()
-		path := filepath.Join(dir, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	run := func(args ...string) (string, error) {
-		cmd := exec.Command("go", args...)
-		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=mod", "GOPROXY=off")
-		data, err := cmd.CombinedOutput()
-		return string(data), err
-	}
-	write("go.mod", fmt.Sprintf("module example.com/contracts\n\ngo 1.27\n\nrequire github.com/generikvault/route v0.0.0\nreplace github.com/generikvault/route => %q\n", filepath.ToSlash(module)))
-	write("out/entry.go", "package generated\n//go:generate go run ../cmd\nvar _ = Handler\n")
-	write("bindings/bindings.go", `package bindings
+// These named runtime types are also declared in the synthetic package below.
+// Keeping their package identity exercises Type and NamedType without a module
+// or a Go subprocess.
 type User struct{}
 type PublicAccess struct{}
 type V2 struct{}
+
+func TestGenerateProviderPrefix(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	syntheticTypes := func(cfg *generator.Config) error {
+		cfg.LoadOptions.Synthetic.Packages["github.com/generikvault/route/require_test"] = `package require_test
+type User struct{}
+type PublicAccess struct{}
+type V2 struct{}
+`
+		return nil
+	}
+	const bindings = `import bindings "github.com/generikvault/route/require_test"
 type Resource struct{}
-func Authenticated(use func(User) error) error { return use(User{}) }
-func Public() PublicAccess { return PublicAccess{} }
+func Authenticated(use func(bindings.User) error) error { return use(bindings.User{}) }
+func Public() bindings.PublicAccess { return bindings.PublicAccess{} }
 // Path: api/v2
-func API() V2 { return V2{} }
-func NewResource(user User, api V2) Resource { return Resource{} }
+func API() bindings.V2 { return bindings.V2{} }
+func NewResource(user bindings.User, api bindings.V2) Resource { return Resource{} }
 func ReceiverByName[T any](resource Resource) T { var value T; return value }
 // Path: {argname}/{value}
 func Int(value string) int { return len(value) }
-func PrecededByName(seed int, user User, api V2) Resource { return Resource{} }
+func PrecededByName(seed int, user bindings.User, api bindings.V2) Resource { return Resource{} }
 // Path: other
-func OtherByName() User { return User{} }
-`)
-	const generator = `package main
-import (
-    "log"
-    "example.com/contracts/bindings"
-    "github.com/generikvault/route"
-    "github.com/generikvault/route/require"
-)
-func main() {
-    if err := route.Generate(
-        route.Bindings("./bindings"), route.Handlers("./endpoint"),
-        route.QueryByName("query"),
-        require.ProviderPrefix(
-            require.ExactlyOne(require.Type[bindings.User](), require.Type[bindings.PublicAccess]()),
-            require.ExactlyOne(require.Type[bindings.V2]()),
-        ),
-        %s
-    ); err != nil { log.Fatal(err) }
-}
+func OtherByName() bindings.User { return bindings.User{} }
 `
-	const handlerImports = `package endpoint
-import (
+	const handlerImports = `import (
     "context"
     "net/http"
-    "example.com/contracts/bindings"
+    bindings "github.com/generikvault/route/require_test"
 )
 var _ context.Context
 var _ *http.Request
 var _ bindings.User
 `
-	var original []byte
 	for _, tt := range []struct {
-		name, handlers, extra, wantError string
+		name, handlers, wantError string
+		extra                     route.Option
 	}{
 		{
 			name:     "dependencies shared with direct arguments and non-provider inputs",
-			handlers: `func Get(ctx context.Context, request *http.Request, resource bindings.Resource, user bindings.User, again bindings.Resource, query struct{ Limit int }) {}`,
+			handlers: `func Get(ctx context.Context, request *http.Request, resource Resource, user bindings.User, again Resource, query struct{ Limit int }) {}`,
 		},
 		{
 			name:     "public alternative and overlapping selectors",
 			handlers: `func Get(public bindings.PublicAccess, api bindings.V2, query struct{ Limit int }) {}`,
-			extra:    `require.ProviderPrefix(require.ExactlyOne(require.Named("public"), require.Type[bindings.PublicAccess]())),`,
+			extra:    require.ProviderPrefix(require.ExactlyOne(require.Named("public"), require.Type[PublicAccess]())),
 		},
 		{
 			name: "method receiver dependencies",
@@ -121,22 +92,22 @@ func (receiver Controller) Get(query struct{ Limit int }) {}`,
 		{
 			name:     "named type and normalized name",
 			handlers: `func Get(userID bindings.User, api bindings.V2, query struct{ Limit int }) {}`,
-			extra:    `require.ProviderPrefix(require.ExactlyOne(require.NamedType[bindings.User]("userId")), require.ExactlyOne(require.Named("api"))),`,
+			extra:    require.ProviderPrefix(require.ExactlyOne(require.NamedType[User]("userId")), require.ExactlyOne(require.Named("api"))),
 		},
 		{
 			name:      "missing auth",
 			handlers:  `func Get(api bindings.V2, query struct{ Limit int }) {}`,
-			wantError: "provider prefix requirement 1: expected exactly one binding matching bindings.User or bindings.PublicAccess, found 0",
+			wantError: "provider prefix requirement 1: expected exactly one binding matching require_test.User or require_test.PublicAccess, found 0",
 		},
 		{
 			name:      "missing prefix",
 			handlers:  `func Get(user bindings.User, query struct{ Limit int }) {}`,
-			wantError: "provider prefix requirement 2: expected exactly one binding matching bindings.V2, found 0",
+			wantError: "provider prefix requirement 2: expected exactly one binding matching require_test.V2, found 0",
 		},
 		{
 			name:      "wrong order",
 			handlers:  `func Get(api bindings.V2, user bindings.User, query struct{ Limit int }) {}`,
-			wantError: "provider prefix requirement 1: expected bindings.User or bindings.PublicAccess, got",
+			wantError: "provider prefix requirement 1: expected require_test.User or require_test.PublicAccess, got",
 		},
 		{
 			name:      "additional auth alternative after prefix",
@@ -150,45 +121,61 @@ func (receiver Controller) Get(query struct{ Limit int }) {}`,
 		},
 		{
 			name:      "dependency preceding auth is part of prefix",
-			handlers:  `func Get(preceded bindings.Resource, query struct{ Limit int }) {}`,
-			wantError: "provider prefix requirement 1: expected bindings.User or bindings.PublicAccess, got",
+			handlers:  `func Get(preceded Resource, query struct{ Limit int }) {}`,
+			wantError: "provider prefix requirement 1: expected require_test.User or require_test.PublicAccess, got",
 		},
 		{
 			name:      "same provider with distinct path names counts twice",
 			handlers:  `func Get(user bindings.User, api bindings.V2, left, right int, query struct{ Limit int }) {}`,
-			extra:     `require.ProviderPrefix(require.ExactlyOne(require.Type[bindings.User]()), require.ExactlyOne(require.Type[bindings.V2]()), require.ExactlyOne(require.Type[int]())),`,
+			extra:     require.ProviderPrefix(require.ExactlyOne(require.Type[User]()), require.ExactlyOne(require.Type[V2]()), require.ExactlyOne(require.Type[int]())),
 			wantError: "provider prefix requirement 3: expected exactly one binding matching int, found 2",
 		},
 		{
 			name:      "name and type must both match",
 			handlers:  `func Get(user bindings.User, api bindings.V2, query struct{ Limit int }) {}`,
-			extra:     `require.ProviderPrefix(require.ExactlyOne(require.NamedType[bindings.PublicAccess]("user"))),`,
-			wantError: "argument \"user\" of type bindings.PublicAccess, found 0",
+			extra:     require.ProviderPrefix(require.ExactlyOne(require.NamedType[PublicAccess]("user"))),
+			wantError: "argument \"user\" of type require_test.PublicAccess, found 0",
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			write("cmd/main.go", fmt.Sprintf(generator, tt.extra))
-			write("endpoint/endpoint.go", handlerImports+tt.handlers)
-			log, err := run("generate", "./out")
+			// Errors must preserve existing output, just as file generation does.
+			const previous = "previous output\n"
+			var output bytes.Buffer
+			output.WriteString(previous)
+			options := []route.Option{
+				routetest.Synthetic(),
+				syntheticTypes,
+				routetest.Bindings(bindings),
+				routetest.Handlers(handlerImports + tt.handlers),
+				route.QueryByName("query"),
+				require.ProviderPrefix(
+					require.ExactlyOne(require.Type[User](), require.Type[PublicAccess]()),
+					require.ExactlyOne(require.Type[V2]()),
+				),
+			}
+			if tt.extra != nil {
+				options = append(options, tt.extra)
+			}
+			options = append(options, routetest.OutputGo(&output))
+			err := route.Generate(options...)
 			if tt.wantError != "" {
-				if err == nil || !strings.Contains(log, tt.wantError) || !strings.Contains(log, "endpoint.Get") {
-					t.Fatalf("generation error %v:\n%s\nwant %q and handler name", err, log, tt.wantError)
+				if err == nil || !strings.Contains(err.Error(), tt.wantError) || !strings.Contains(err.Error(), ".Get at handlers_2.go:") {
+					t.Fatalf("generation error %v; want %q and handler location", err, tt.wantError)
 				}
-				data, err := os.ReadFile(filepath.Join(dir, "out", "route_generated.go"))
-				if err != nil || string(data) != string(original) {
-					t.Fatalf("failed contract changed generated output: %v", err)
+				if output.String() != previous {
+					t.Fatalf("failed contract changed output: %q", output.String())
 				}
 				return
 			}
 			if err != nil {
-				t.Fatalf("generate: %v\n%s", err, log)
-			}
-			if log, err := run("test", "./out"); err != nil {
-				t.Fatalf("compile generated router: %v\n%s", err, log)
-			}
-			original, err = os.ReadFile(filepath.Join(dir, "out", "route_generated.go"))
-			if err != nil {
 				t.Fatal(err)
+			}
+			generated := strings.TrimPrefix(output.String(), previous)
+			if _, err := parser.ParseFile(token.NewFileSet(), "generated.go", generated, parser.AllErrors); err != nil {
+				t.Fatalf("invalid generated syntax: %v\n%s", err, generated)
+			}
+			if !strings.Contains(generated, "func serveGet(") {
+				t.Fatalf("missing handler adapter:\n%s", generated)
 			}
 		})
 	}
