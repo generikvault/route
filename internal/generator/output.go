@@ -51,18 +51,18 @@ func validateArtifacts(artifacts []Artifact) error {
 	return nil
 }
 
-func outputArtifacts(p *project.Project, artifacts []Artifact) error {
+func outputArtifacts(p *project.Project, artifacts []Artifact, opts project.LoadOptions) error {
 	// Check every destination before writing any file.
 	for _, artifact := range artifacts {
 		if artifact.Header == "" {
 			return fmt.Errorf("%s: missing generated header", artifact.Name)
 		}
-		if err := p.CheckGenerated(artifact.Name, artifact.Header, generatorName); err != nil {
+		if err := p.CheckGenerated(artifact.Name, artifact.Header, opts.Generator); err != nil {
 			return err
 		}
 	}
 	for _, artifact := range artifacts {
-		if artifact.Name == GoFileName {
+		if artifact.Name == opts.GeneratedGoFile {
 			if err := p.WriteGoFile(artifact.Content); err != nil {
 				return err
 			}

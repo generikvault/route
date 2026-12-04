@@ -36,8 +36,8 @@ import (
 )
 func main() {
 	if err := route.Generate(
-		route.Bindings("github.com/generikvault/route", "example.com/bindings/**", "example.com/bind*/e?t[r]a"),
-		route.Handlers("./endpoint", "example.com/defaults/end*"),
+		route.Bindings("github.com/generikvault/route", "example.com/bindings", "example.com/bindings/extra"),
+		route.Handlers("./endpoint", "example.com/defaults/endpoint"),
 	); err != nil { log.Fatal(err) }
 }
 `,

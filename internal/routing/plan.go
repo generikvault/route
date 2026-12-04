@@ -1,4 +1,4 @@
-package generator
+package routing
 
 import (
 	"fmt"
@@ -76,14 +76,14 @@ func loadRoutingTypes(p *project.Project) routingTypes {
 	}
 }
 
-func planHandlers(declarations []project.Function, source routingTypes, bindings bindingPlan, cfg Config) (routingPlan, error) {
+func planHandlers(declarations []project.Function, source routingTypes, bindings bindingPlan, cfg *Compiler) (routingPlan, error) {
 	plan := routingPlan{
 		handlers:    make([]handlerPlan, 0, len(declarations)),
 		serveResult: bindings.serveResult.Func,
 		serveSource: bindings.serveResult,
 	}
 	paths := make(map[string]project.Function, len(declarations))
-	used := make(map[string]bool, len(cfg.QueryNames))
+	used := make(map[string]bool, len(cfg.queryNames))
 	for _, decl := range declarations {
 		if !project.Exported(decl) {
 			continue
@@ -96,7 +96,7 @@ func planHandlers(declarations []project.Function, source routingTypes, bindings
 		if err != nil {
 			return plan, err
 		}
-		if err := handler.checkProviderPrefixes(cfg.ProviderPrefixes); err != nil {
+		if err := handler.checkProviderPrefixes(cfg.providerPrefixes); err != nil {
 			return plan, fmt.Errorf("%s: %w", decl, err)
 		}
 		if handler.result != nil && plan.serveResult == nil {
@@ -119,10 +119,10 @@ func planHandlers(declarations []project.Function, source routingTypes, bindings
 		plan.handlers = append(plan.handlers, handler)
 	}
 	if len(plan.handlers) == 0 {
-		return plan, fmt.Errorf("no exported HTTP-prefixed handlers found in %q", cfg.Handlers)
+		return plan, fmt.Errorf("no exported HTTP-prefixed handlers found in the resolved sources")
 	}
 	var unused []string
-	for name := range cfg.QueryNames {
+	for name := range cfg.queryNames {
 		if !used[name] {
 			unused = append(unused, name)
 		}
@@ -150,7 +150,7 @@ func httpMethod(name string) string {
 	return ""
 }
 
-func planHandler(decl project.Function, method string, source routingTypes, getters []getterPlan, cfg Config, used map[string]bool) (handlerPlan, error) {
+func planHandler(decl project.Function, method string, source routingTypes, getters []getterPlan, cfg *Compiler, used map[string]bool) (handlerPlan, error) {
 	handler := handlerPlan{Function: decl, method: method, arguments: make([]argumentPlan, 0, decl.Func.Signature().Params().Len()+1)}
 	sig := decl.Func.Signature()
 	if sig.Variadic() || sig.TypeParams().Len() != 0 || sig.RecvTypeParams().Len() != 0 {
@@ -187,7 +187,7 @@ func planHandler(decl project.Function, method string, source routingTypes, gett
 		case types.Identical(typ, source.request):
 			argument.kind = bindRequest
 		default:
-			query := cfg.QueryNames[name]
+			query := cfg.queryNames[name]
 			if handler.receiver && i == 0 {
 				query = false
 				if name == "" || name == "_" {

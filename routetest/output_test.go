@@ -8,6 +8,7 @@ import (
 
 	"github.com/generikvault/route/internal/generator"
 	"github.com/generikvault/route/internal/project"
+	"github.com/generikvault/route/internal/routing"
 )
 
 type emitterFunc func(*project.Project, generator.Analysis) ([]generator.Artifact, error)
@@ -26,16 +27,16 @@ func TestOutputEmitterConsumesArtifacts(t *testing.T) {
 	}{
 		{"success", "extra.txt", nil, ""},
 		{"later error", "extra.txt", failure, failure.Error()},
-		{"duplicate filename", generator.GoFileName, nil, "duplicate generated filename"},
+		{"duplicate filename", routing.GoFileName, nil, "duplicate generated filename"},
 		{"invalid filename", "../extra.txt", nil, "invalid generated filename"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			cfg := generator.NewConfig()
+			cfg := routing.NewConfig()
 			calls := 0
 			cfg.Emitters = []generator.Emitter{
 				emitterFunc(func(*project.Project, generator.Analysis) ([]generator.Artifact, error) {
 					calls++
-					return []generator.Artifact{{Name: generator.GoFileName, Content: []byte("package example\nfunc Handler() {}\n")}}, nil
+					return []generator.Artifact{{Name: routing.GoFileName, Content: []byte("package example\nfunc Handler() {}\n")}}, nil
 				}),
 				emitterFunc(func(*project.Project, generator.Analysis) ([]generator.Artifact, error) {
 					calls++
@@ -68,7 +69,7 @@ func TestOutputEmitterConsumesArtifacts(t *testing.T) {
 }
 
 func TestOutputEmitterMustFollowEmitterOptions(t *testing.T) {
-	cfg := generator.NewConfig()
+	cfg := routing.NewConfig()
 	var output bytes.Buffer
 	if err := OutputGo(&output)(&cfg); err != nil {
 		t.Fatal(err)
@@ -84,11 +85,11 @@ func TestOutputEmitterMustFollowEmitterOptions(t *testing.T) {
 }
 
 func TestLastOutputEmitterWins(t *testing.T) {
-	cfg := generator.NewConfig()
+	cfg := routing.NewConfig()
 	calls := 0
 	cfg.Emitters = []generator.Emitter{emitterFunc(func(*project.Project, generator.Analysis) ([]generator.Artifact, error) {
 		calls++
-		return []generator.Artifact{{Name: generator.GoFileName, Content: []byte("package example\nfunc Handler() {}\n")}}, nil
+		return []generator.Artifact{{Name: routing.GoFileName, Content: []byte("package example\nfunc Handler() {}\n")}}, nil
 	})}
 	var first, last bytes.Buffer
 	if err := OutputGo(&first)(&cfg); err != nil {

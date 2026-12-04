@@ -16,6 +16,12 @@ func (emit emitterFunc) Emit(p *project.Project, analysis Analysis) ([]Artifact,
 	return emit(p, analysis)
 }
 
+type analyzerFunc func(*project.Project, Sources) (Analysis, error)
+
+func (analyze analyzerFunc) Analyze(p *project.Project, sources Sources) (Analysis, error) {
+	return analyze(p, sources)
+}
+
 func TestAdditionalArtifacts(t *testing.T) {
 	dir := t.TempDir()
 	for name, content := range map[string]string{
@@ -37,16 +43,17 @@ func TestAdditionalArtifacts(t *testing.T) {
 	}{
 		{name: "additional file", artifactName: "routes.txt"},
 		{name: "emitter error", emitError: failure, wantError: "emitter failed"},
-		{name: "duplicate file", artifactName: GoFileName, wantError: "duplicate generated filename"},
+		{name: "duplicate file", artifactName: "generated.go", wantError: "duplicate generated filename"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			called := false
-			cfg := NewConfig()
-			cfg.Handlers = []string{"example.com/emission"}
+			cfg := Config{
+				Analyzer: analyzerFunc(func(*project.Project, Sources) (Analysis, error) { return Analysis{}, nil }),
+				Emitters: []Emitter{emitterFunc(func(*project.Project, Analysis) ([]Artifact, error) {
+					return []Artifact{{Name: "generated.go", Content: []byte("package emission\nfunc Handler() {}\n")}}, nil
+				})},
+			}
 			cfg.Emitters = append(cfg.Emitters, emitterFunc(func(p *project.Project, plan Analysis) ([]Artifact, error) {
-				if len(plan.Routes) != 1 || plan.Routes[0].Func.Name() != "Get" {
-					t.Fatal("emitter did not receive the completed routing plan")
-				}
 				return []Artifact{{Name: tt.artifactName, Content: []byte("routes")}}, tt.emitError
 			}))
 			emitters := cfg.Emitters
@@ -56,7 +63,7 @@ func TestAdditionalArtifacts(t *testing.T) {
 					return nil, err
 				}
 				called = true
-				if len(artifacts) != 2 || artifacts[0].Name != GoFileName || artifacts[1].Name != "routes.txt" || string(artifacts[1].Content) != "routes" {
+				if len(artifacts) != 2 || artifacts[0].Name != "generated.go" || artifacts[1].Name != "routes.txt" || string(artifacts[1].Content) != "routes" {
 					t.Fatalf("unexpected artifacts: %v", artifacts)
 				}
 				if !strings.Contains(string(artifacts[0].Content), "func Handler()") {
@@ -75,7 +82,7 @@ func TestAdditionalArtifacts(t *testing.T) {
 			if tt.emitError != nil && !errors.Is(err, tt.emitError) {
 				t.Fatalf("lost emitter error: %v", err)
 			}
-			if _, err := os.Stat(GoFileName); !os.IsNotExist(err) {
+			if _, err := os.Stat("generated.go"); !os.IsNotExist(err) {
 				t.Fatalf("unexpected filesystem output: %v", err)
 			}
 		})
@@ -93,7 +100,7 @@ func TestArtifactDestinationsCheckedBeforeWriting(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	p, err := project.Load(dir, nil, project.LoadOptions{})
+	p, err := project.Load(dir, project.LoadOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +109,7 @@ func TestArtifactDestinationsCheckedBeforeWriting(t *testing.T) {
 		{Name: "new.txt", Content: []byte(header + "\nnew\n"), Header: header},
 		{Name: "existing.txt", Content: []byte(header + "\nupdated\n"), Header: header},
 	}
-	if err := outputArtifacts(p, artifacts); err == nil || !strings.Contains(err.Error(), "refusing to replace") {
+	if err := outputArtifacts(p, artifacts, project.LoadOptions{Generator: "route.Generate"}); err == nil || !strings.Contains(err.Error(), "refusing to replace") {
 		t.Fatalf("expected existing-file protection, got %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "new.txt")); !os.IsNotExist(err) {
@@ -114,7 +121,7 @@ func TestArtifactDestinationsCheckedBeforeWriting(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "existing.txt"), []byte(header+"\nold\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := outputArtifacts(p, artifacts); err != nil {
+	if err := outputArtifacts(p, artifacts, project.LoadOptions{Generator: "route.Generate"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, artifact := range artifacts {

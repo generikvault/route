@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/generikvault/route"
 	"github.com/generikvault/route/internal/generator"
 	"github.com/generikvault/route/internal/project"
 	"golang.org/x/tools/go/packages"
@@ -30,7 +31,7 @@ type declarationSet struct {
 	pkg           *packages.Package
 }
 
-func (input *declarationSet) Prepare(opts *project.LoadOptions) error {
+func (input *declarationSet) Prepare(_ string, opts *project.LoadOptions) error {
 	if !input.outputEnabled() {
 		return fmt.Errorf("in-memory sources require a test output emitter")
 	}
@@ -58,9 +59,9 @@ func (input *declarationSet) Prepare(opts *project.LoadOptions) error {
 	return nil
 }
 
-func (input *declarationSet) Resolve(p *project.Project) (generator.Sources, error) {
+func (input *declarationSet) Resolve(p *project.Project, selected *generator.Sources) error {
 	if err := checkDeclarations(p, input.pkg); err != nil {
-		return generator.Sources{}, err
+		return err
 	}
 	functions := project.PackageFunctions(input.pkg)
 	roles := make(map[*ast.FuncDecl]string, len(functions))
@@ -78,10 +79,8 @@ func (input *declarationSet) Resolve(p *project.Project) (generator.Sources, err
 			}
 		}
 	}
-	selected := generator.Sources{
-		Bindings: make([]project.Function, 0, bindings),
-		Handlers: make([]project.Function, 0, handlers),
-	}
+	selected.Bindings = slices.Grow(selected.Bindings, bindings)
+	selected.Handlers = slices.Grow(selected.Handlers, handlers)
 	for _, fn := range functions {
 		switch roles[fn.Decl] {
 		case "bindings":
@@ -90,7 +89,7 @@ func (input *declarationSet) Resolve(p *project.Project) (generator.Sources, err
 			selected.Handlers = append(selected.Handlers, fn)
 		}
 	}
-	return selected, nil
+	return nil
 }
 
 func checkDeclarations(p *project.Project, pkg *packages.Package) error {
@@ -124,22 +123,35 @@ type sourceImporter func(string) (*types.Package, error)
 func (f sourceImporter) Import(path string) (*types.Package, error) { return f(path) }
 
 func parseDeclaration(fset *token.FileSet, source declarationSource) (*ast.File, error) {
+	if _, err := parser.ParseFile(token.NewFileSet(), source.filename, source.content, parser.PackageClauseOnly); err != nil {
+		source.content = "package example\n" + source.content
+	}
 	file, err := parser.ParseFile(fset, source.filename, source.content, parser.ParseComments)
 	if err != nil {
 		return nil, err
 	}
-	// go/types requires bodies for generic functions even when only signatures
-	// are needed. Insert stubs without moving lines in the supplied declarations.
-	content := source.content
-	for i := len(file.Decls) - 1; i >= 0; i-- {
-		fn, ok := file.Decls[i].(*ast.FuncDecl)
-		if ok && fn.Body == nil && fn.Type.TypeParams != nil {
-			offset := fset.Position(fn.End()).Offset
-			content = content[:offset] + ` { panic("signature only") }` + content[offset:]
+	for _, decl := range file.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body == nil && fn.Type.TypeParams != nil {
+			fn.Body = &ast.BlockStmt{List: []ast.Stmt{&ast.ExprStmt{X: &ast.CallExpr{Fun: ast.NewIdent("panic"), Args: []ast.Expr{&ast.BasicLit{Kind: token.STRING, Value: `"signature only"`}}}}}}
 		}
 	}
-	if content != source.content {
-		return parser.ParseFile(fset, source.filename, content, parser.ParseComments)
-	}
 	return file, nil
+}
+
+func declarations(content, role string) route.Option {
+	return func(cfg *generator.Config) error {
+		var input *declarationSet
+		for _, candidate := range cfg.Sources {
+			if existing, ok := candidate.(*declarationSet); ok {
+				input = existing
+				break
+			}
+		}
+		if input == nil {
+			input = &declarationSet{outputEnabled: func() bool { return hasOutputEmitter(cfg) }}
+			cfg.Sources = append(cfg.Sources, input)
+		}
+		input.inputs = append(input.inputs, declarationInput{source: content, role: role})
+		return nil
+	}
 }

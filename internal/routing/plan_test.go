@@ -1,4 +1,4 @@
-package generator
+package routing
 
 import (
 	"go/ast"
@@ -210,7 +210,7 @@ func Get(user *U)
 					getters = append(getters, getter)
 				}
 			}
-			plan, err := planHandler(handler, "GET", source, getters, Config{}, nil)
+			plan, err := planHandler(handler, "GET", source, getters, &Compiler{}, nil)
 			if tt.wantError != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantError) {
 					t.Fatalf("error %v, want %q", err, tt.wantError)

@@ -2,9 +2,10 @@ package route
 
 import (
 	"fmt"
-	"go/token"
 
 	"github.com/generikvault/route/internal/generator"
+	"github.com/generikvault/route/internal/routing"
+	"github.com/generikvault/route/internal/source"
 )
 
 // Option configures [Generate].
@@ -12,9 +13,13 @@ type Option func(*generator.Config) error
 
 // Bindings selects packages containing value providers and ServeResult.
 // Patterns starting with ./ are globs relative to the destination module root.
-// Other patterns are globs matching Go import paths. Both support *, ?, and
-// character classes within a segment; a complete ** segment matches zero or
-// more directories.
+// These support *, ?, and character classes within a segment; a complete **
+// segment matches zero or more directories. Other inputs must be concrete Go
+// import paths without wildcards.
+//
+// Packages within a pattern are ordered by import path. Options and their
+// patterns retain their supplied order. Overlapping declarations are included
+// once per role, at their first occurrence.
 //
 // Providers are exported functions in binding packages. Their signatures
 // supply handler arguments and method receivers. Providers can accept
@@ -66,13 +71,15 @@ type Option func(*generator.Config) error
 // HTTP 500 with the error's message on failure.
 func Bindings(patterns ...string) Option {
 	return func(cfg *generator.Config) error {
-		cfg.Bindings = append(cfg.Bindings, patterns...)
+		for _, pattern := range patterns {
+			cfg.Sources = append(cfg.Sources, &source.Bindings{Pattern: pattern})
+		}
 		return nil
 	}
 }
 
 // Handlers selects packages containing exported handler functions and methods.
-// Patterns use the same module-relative and import-path glob rules as [Bindings].
+// Patterns use the same module-relative glob and concrete import-path rules as [Bindings].
 //
 // Handler names start with an uppercase or title-case HTTP verb, such as
 // PostNews or GETStatus. The verb must end before an uppercase letter, digit,
@@ -90,7 +97,9 @@ func Bindings(patterns ...string) Option {
 // handler returns HTTP 404 for HEAD.
 func Handlers(patterns ...string) Option {
 	return func(cfg *generator.Config) error {
-		cfg.Handlers = append(cfg.Handlers, patterns...)
+		for _, pattern := range patterns {
+			cfg.Sources = append(cfg.Sources, &source.Handlers{Pattern: pattern})
+		}
 		return nil
 	}
 }
@@ -109,14 +118,7 @@ func Handlers(patterns ...string) Option {
 // produce binding errors.
 func QueryByName(name string) Option {
 	return func(cfg *generator.Config) error {
-		if !token.IsIdentifier(name) || name == "_" {
-			return fmt.Errorf("invalid binding argument %q", name)
-		}
-		if cfg.QueryNames[name] {
-			return fmt.Errorf("duplicate binding for argument %q", name)
-		}
-		cfg.QueryNames[name] = true
-		return nil
+		return routing.QueryByName(cfg, name)
 	}
 }
 
@@ -127,7 +129,7 @@ func QueryByName(name string) Option {
 //
 // Call Generate from a go:generate command run in the destination package.
 func Generate(options ...Option) error {
-	cfg := generator.NewConfig()
+	cfg := routing.NewConfig()
 	for _, option := range options {
 		if option == nil {
 			return fmt.Errorf("nil generation option")

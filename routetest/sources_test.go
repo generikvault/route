@@ -5,10 +5,11 @@ import (
 	"testing"
 
 	"github.com/generikvault/route/internal/generator"
+	"github.com/generikvault/route/internal/routing"
 )
 
 func TestSourceConfigurationCanBeReused(t *testing.T) {
-	cfg := generator.NewConfig()
+	cfg := routing.NewConfig()
 	var output bytes.Buffer
 	for _, option := range []func(*generator.Config) error{
 		Bindings("type Resource struct{}; func NewResource() Resource"),

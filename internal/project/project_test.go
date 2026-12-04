@@ -35,7 +35,8 @@ func main() { _ = alias.Add(1, 2) }
 			t.Fatal(err)
 		}
 	}
-	p, err := Load(filepath.Join(root, "output"), []string{"./source/**"}, LoadOptions{
+	p, err := Load(filepath.Join(root, "output"), LoadOptions{
+		Packages:        []string{"example.com/ordinary/source", "example.com/ordinary/source/deep/level"},
 		GeneratedGoFile: "sum_generated.go",
 		Generator:       "core fixture",
 	})
@@ -45,24 +46,12 @@ func main() { _ = alias.Add(1, 2) }
 	if p.root != root || p.dir != filepath.Join(root, "output") {
 		t.Fatalf("unexpected project paths: root %q, destination %q", p.root, p.dir)
 	}
-	expected := []string{filepath.Join(root, "source"), filepath.Join(root, "source", "deep", "level")}
-	for _, pattern := range []string{"./source/**", filepath.Join("source", "**")} {
-		dirs, err := p.expand(pattern)
-		if err != nil || !slices.Equal(dirs, expected) {
-			t.Fatalf("expand %q: %v, %v", pattern, dirs, err)
-		}
-	}
-	for _, pattern := range []string{"../source", filepath.Join(root, "source"), "source/**/missing"} {
-		if _, err := p.expand(pattern); err == nil {
-			t.Fatalf("expand %q unexpectedly succeeded", pattern)
-		}
-	}
 	command := filepath.Join(root, "testdata", "command space", "main.go")
 	pkgs, err := p.loadPackages(nil, packages.LoadSyntax, command)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := diagnostics(pkgs...); err != nil {
+	if err := packageErrors(pkgs...); err != nil {
 		t.Fatal(err)
 	}
 	var add *types.Func
@@ -108,37 +97,6 @@ func main() { _ = alias.Add(1, 2) }
 	}
 }
 
-func TestImportGlobs(t *testing.T) {
-	for _, tt := range []struct {
-		pattern, path string
-		want          bool
-	}{
-		{"example.com/module/**", "example.com/module", true},
-		{"example.com/module/**", "example.com/module/a/b", true},
-		{"example.com/module/*", "example.com/module/a", true},
-		{"example.com/module/*", "example.com/module", false},
-		{"example.com/module/*", "example.com/module/a/b", false},
-		{"example.com/**/bindings", "example.com/bindings", true},
-		{"example.com/**/bindings", "example.com/module/a/bindings", true},
-		{"example.com/**/bindings", "example.com/module/binding", false},
-		{"example.com/module/e?t[r]a", "example.com/module/extra", true},
-		{"example.com/module/e?t[r]a", "example.com/module/entry", false},
-		{"example.com/mod*", "example.com/module/sub", false},
-		{"example.com/mod*", "example.com/module", true},
-	} {
-		t.Run(tt.pattern+":"+tt.path, func(t *testing.T) {
-			if got := matchesImport(strings.Split(tt.pattern, "/"), tt.path); got != tt.want {
-				t.Fatalf("match = %t, want %t", got, tt.want)
-			}
-		})
-	}
-	for _, pattern := range []string{"", "example.com/[", "example.com//module", "example.com/../module", "example.com/module/..."} {
-		if _, err := (&Project{}).expandImports(pattern, nil); err == nil {
-			t.Errorf("invalid glob %q accepted", pattern)
-		}
-	}
-}
-
 func TestLoadDependencyTypes(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("GOWORK", "off")
@@ -165,7 +123,9 @@ type Value = shared.Value
 			t.Fatal(err)
 		}
 	}
-	p, err := Load(filepath.Join(root, "output"), []string{"./source", "./source/**", "example.com/dependencies/source"}, LoadOptions{})
+	p, err := Load(filepath.Join(root, "output"), LoadOptions{Packages: []string{
+		"example.com/dependencies/source", "example.com/dependencies/source/nested", filepath.Join(root, "source"),
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,28 +133,27 @@ type Value = shared.Value
 	if shared == nil {
 		t.Fatal("transitive dependency types were not registered")
 	}
-	for _, tt := range []struct {
-		patterns []string
-		want     []string
-	}{
-		{[]string{"./source"}, []string{"Provide"}},
-		{[]string{"example.com/dependencies/source"}, []string{"Provide"}},
-		{[]string{"./source/**"}, []string{"Provide", "Extra"}},
-		{[]string{"./source", "./source/**"}, []string{"Provide", "Extra"}},
-		{[]string{"unknown"}, nil},
-		{nil, nil},
+	for path, want := range map[string][]string{
+		"example.com/dependencies/source":        {"Provide"},
+		"example.com/dependencies/source/nested": {"Extra"},
+		"example.com/dependencies/shared":        nil,
+		"unknown":                                nil,
 	} {
 		var names []string
-		for fn := range p.Functions(p.InPackages(tt.patterns...)) {
+		for _, fn := range p.Functions(path) {
 			names = append(names, fn.Func.Name())
 		}
-		if !slices.Equal(names, tt.want) {
-			t.Errorf("selection %q = %v, want %v", tt.patterns, names, tt.want)
+		if !slices.Equal(names, want) {
+			t.Errorf("declarations in %s = %v, want %v", path, names, want)
 		}
 	}
 
+	dir := filepath.Join(root, "source")
+	if p.Package(dir) != p.Package("example.com/dependencies/source") || len(p.Functions(dir)) != 1 || p.Functions(dir)[0].Func != p.Functions("example.com/dependencies/source")[0].Func {
+		t.Fatal("directory and import path do not resolve to the same loaded declarations")
+	}
 	var found bool
-	for fn := range p.Functions(p.InPackages("./source")) {
+	for _, fn := range p.Functions("example.com/dependencies/source") {
 		found = true
 		if fn.Decl == nil || fn.Decl.Body == nil || fn.Info == nil || !strings.Contains(fn.Doc, "Provide supplies") {
 			t.Fatalf("selected source metadata is missing: %+v", fn)

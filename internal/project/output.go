@@ -22,6 +22,9 @@ func goOverlay(path, tool string) (map[string][]byte, error) {
 
 // CheckGenerated verifies the header of an existing file in the destination package.
 func (p *Project) CheckGenerated(name, header, tool string) error {
+	if p.synthetic {
+		return errors.New("synthetic projects require a test output emitter and cannot write files")
+	}
 	_, err := checkGenerated(filepath.Join(p.dir, name), header, tool)
 	return err
 }
@@ -53,6 +56,9 @@ func (p *Project) WriteGoFile(content []byte) error {
 
 // WriteFile replaces a file in the destination package if its content changed.
 func (p *Project) WriteFile(name string, content []byte) error {
+	if p.synthetic {
+		return errors.New("synthetic projects cannot write files")
+	}
 	path := filepath.Join(p.dir, name)
 	mode := fs.FileMode(0644)
 	if old, err := os.ReadFile(path); err == nil {

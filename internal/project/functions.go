@@ -5,7 +5,6 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
-	"iter"
 	"slices"
 	"strings"
 
@@ -26,21 +25,6 @@ func (f Function) String() string {
 	return fmt.Sprintf("%s at %s", f.Func.FullName(), f.Position)
 }
 
-// Filter selects a function or method for iteration.
-type Filter func(Function) bool
-
-// InPackages matches packages selected by any of the supplied globs passed to Load.
-func (p *Project) InPackages(patterns ...string) Filter {
-	return func(fn Function) bool {
-		for _, pattern := range patterns {
-			if p.selections[pattern][fn.Func.Pkg().Path()] {
-				return true
-			}
-		}
-		return false
-	}
-}
-
 // Exported matches exported functions and methods.
 func Exported(fn Function) bool {
 	return fn.Func.Exported()
@@ -51,22 +35,9 @@ func WithoutReceiver(fn Function) bool {
 	return fn.Func.Signature().Recv() == nil
 }
 
-// Functions yields declarations from the source packages that match every filter.
-// The order is by package path, then by the qualified function name.
-func (p *Project) Functions(filters ...Filter) iter.Seq[Function] {
-	return func(yield func(Function) bool) {
-	functions:
-		for _, fn := range p.functions {
-			for _, filter := range filters {
-				if !filter(fn) {
-					continue functions
-				}
-			}
-			if !yield(fn) {
-				return
-			}
-		}
-	}
+// Functions returns source declarations by import path or absolute directory.
+func (p *Project) Functions(path string) []Function {
+	return p.declarations[path]
 }
 
 // PackageFunctions returns declarations from a type-checked package, sorted by name.

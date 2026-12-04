@@ -8,26 +8,27 @@ import (
 
 	"github.com/generikvault/route"
 	"github.com/generikvault/route/internal/generator"
+	"github.com/generikvault/route/internal/routing"
 )
 
 // Selector identifies a provider binding by its delivered type, consuming
 // argument name, or both. Use Type, Named, or NamedType to construct one.
 type Selector struct {
-	selector generator.ProviderSelector
+	selector routing.ProviderSelector
 	named    bool
 }
 
 // Type selects bindings delivering exactly T, rather than types assignable to T.
 // Aliases match their target type. Generic providers match their instantiated type.
 func Type[T any]() Selector {
-	return Selector{selector: generator.ProviderSelector{Type: reflect.TypeFor[T]()}}
+	return Selector{selector: routing.ProviderSelector{Type: reflect.TypeFor[T]()}}
 }
 
 // Named selects bindings by the consuming argument name, normalized to kebab
 // case as in route's ByName provider selection. Name must be a Go identifier
 // other than _. For shared bindings, the first consuming argument defines the name.
 func Named(name string) Selector {
-	return Selector{selector: generator.ProviderSelector{Name: name}, named: true}
+	return Selector{selector: routing.ProviderSelector{Name: name}, named: true}
 }
 
 // NamedType selects bindings matching both the consuming argument name and T.
@@ -60,7 +61,7 @@ func ExactlyOne(selectors ...Selector) Requirement {
 // Further providers after the prefix are allowed if they match no requirement.
 // Every ProviderPrefix option applies independently to every handler.
 func ProviderPrefix(requirements ...Requirement) route.Option {
-	prefix := make([]generator.ProviderRequirement, len(requirements))
+	prefix := make([]routing.ProviderRequirement, len(requirements))
 	var problem error
 	if len(requirements) == 0 {
 		problem = fmt.Errorf("require.ProviderPrefix: expected at least one requirement")
@@ -83,7 +84,6 @@ func ProviderPrefix(requirements ...Requirement) route.Option {
 		if problem != nil {
 			return problem
 		}
-		cfg.ProviderPrefixes = append(cfg.ProviderPrefixes, prefix)
-		return nil
+		return routing.ProviderPrefix(cfg, prefix)
 	}
 }

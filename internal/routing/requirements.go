@@ -1,4 +1,4 @@
-package generator
+package routing
 
 import (
 	"fmt"

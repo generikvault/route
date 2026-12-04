@@ -53,7 +53,7 @@ import (
 	routing "github.com/generikvault/route"
 )
 func main() {
-	if err := routing.Generate(routing.Bindings("github.com/generikvault/route", "./provider/**"), routing.Handlers("./**", "./endpoint/**")); err != nil {
+	if err := routing.Generate(routing.Bindings("github.com/generikvault/route", "./provider/**"), routing.Bindings("./provider/**"), routing.Handlers("./**", "./endpoint/**"), routing.Handlers("./endpoint/**")); err != nil {
 		log.Fatal(err)
 	}
 }
