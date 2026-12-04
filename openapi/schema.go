@@ -14,12 +14,12 @@ type jsonSchemas struct {
 	names       map[types.Type]string
 	definitions map[string]openAPISchema
 	owners      map[string]types.Type
-	prefixes    []PrefixRule
+	prefixes    []prefixRule
 	v2          bool
 	err         error
 }
 
-func newJSONSchemas(prefixes ...PrefixRule) *jsonSchemas {
+func newJSONSchemas(prefixes ...prefixRule) *jsonSchemas {
 	return &jsonSchemas{
 		names: make(map[types.Type]string), definitions: make(map[string]openAPISchema),
 		owners: make(map[string]types.Type), prefixes: prefixes,

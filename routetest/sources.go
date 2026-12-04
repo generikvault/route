@@ -19,31 +19,29 @@ type declarationSource struct {
 }
 
 type declarationInput struct {
-	pkg  *packages.Package
-	file *ast.File
+	source, role string
 }
 
-// All declarations for a generation share one package. Planners collect their
-// syntax and imports; source hooks type-check them together after loading.
-func (input *declarationInput) plan(source, role string, outputEnabled func() bool) func(*generator.PlanState) error {
-	return func(state *generator.PlanState) error {
-		if !outputEnabled() {
-			return fmt.Errorf("in-memory sources require a test output emitter")
-		}
-		var pkg *packages.Package
-		for _, candidate := range state.Packages {
-			if candidate.PkgPath == "route.example" {
-				pkg = candidate
-				break
-			}
-		}
-		if pkg == nil {
-			pkg = &packages.Package{PkgPath: "route.example", Fset: token.NewFileSet()}
-			state.Packages = append(state.Packages, pkg)
-		}
+// declarationSet owns the shared package for one set of in-memory declarations.
+// Each preparation creates fresh syntax and types so the configuration is reusable.
+type declarationSet struct {
+	inputs        []declarationInput
+	outputEnabled func() bool
+	pkg           *packages.Package
+}
+
+func (input *declarationSet) Prepare(opts *project.LoadOptions) error {
+	if !input.outputEnabled() {
+		return fmt.Errorf("in-memory sources require a test output emitter")
+	}
+	pkg := &packages.Package{
+		PkgPath: "route.example", Fset: token.NewFileSet(),
+		Syntax: make([]*ast.File, 0, len(input.inputs)),
+	}
+	for i, declaration := range input.inputs {
 		file, err := parseDeclaration(pkg.Fset, declarationSource{
-			filename: fmt.Sprintf("%s_%d.go", role, len(pkg.Syntax)+1),
-			content:  source,
+			filename: fmt.Sprintf("%s_%d.go", declaration.role, i+1),
+			content:  declaration.source,
 		})
 		if err != nil {
 			return err
@@ -51,42 +49,48 @@ func (input *declarationInput) plan(source, role string, outputEnabled func() bo
 		pkg.Syntax = append(pkg.Syntax, file)
 		for _, spec := range file.Imports {
 			path, _ := strconv.Unquote(spec.Path.Value)
-			if !slices.Contains(state.LoadOptions.Imports, path) {
-				state.LoadOptions.Imports = append(state.LoadOptions.Imports, path)
+			if !slices.Contains(opts.Imports, path) {
+				opts.Imports = append(opts.Imports, path)
 			}
 		}
-		input.pkg, input.file = pkg, file
-		return nil
 	}
+	input.pkg = pkg
+	return nil
 }
 
-// extend selects declarations by their source AST, independently of filenames.
-func (input *declarationInput) extend(state *generator.PlanState, selected *generator.Sources, role string) error {
-	if input.pkg.Types == nil {
-		if err := checkDeclarations(state.Project, input.pkg); err != nil {
-			return err
-		}
-		functions := project.PackageFunctions(input.pkg)
-		if state.Declarations == nil {
-			state.Declarations = make(map[*ast.FuncDecl]project.Function, len(functions))
-		}
-		for _, fn := range functions {
-			state.Declarations[fn.Decl] = fn
-		}
+func (input *declarationSet) Resolve(p *project.Project) (generator.Sources, error) {
+	if err := checkDeclarations(p, input.pkg); err != nil {
+		return generator.Sources{}, err
 	}
-	declarations := &selected.Handlers
-	if role == "bindings" {
-		declarations = &selected.Bindings
-	}
-	*declarations = slices.Grow(*declarations, len(input.file.Decls))
-	for _, decl := range input.file.Decls {
-		if fn, ok := decl.(*ast.FuncDecl); ok {
-			if function, exists := state.Declarations[fn]; exists {
-				*declarations = append(*declarations, function)
+	functions := project.PackageFunctions(input.pkg)
+	roles := make(map[*ast.FuncDecl]string, len(functions))
+	bindings, handlers := 0, 0
+	for i, file := range input.pkg.Syntax {
+		role := input.inputs[i].role
+		for _, decl := range file.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok {
+				roles[fn] = role
+				if role == "bindings" {
+					bindings++
+				} else {
+					handlers++
+				}
 			}
 		}
 	}
-	return nil
+	selected := generator.Sources{
+		Bindings: make([]project.Function, 0, bindings),
+		Handlers: make([]project.Function, 0, handlers),
+	}
+	for _, fn := range functions {
+		switch roles[fn.Decl] {
+		case "bindings":
+			selected.Bindings = append(selected.Bindings, fn)
+		case "handlers":
+			selected.Handlers = append(selected.Handlers, fn)
+		}
+	}
+	return selected, nil
 }
 
 func checkDeclarations(p *project.Project, pkg *packages.Package) error {

@@ -4,12 +4,10 @@ package generator
 import (
 	"cmp"
 	"fmt"
-	"go/ast"
 	"os"
 	"slices"
 
 	"github.com/generikvault/route/internal/project"
-	"golang.org/x/tools/go/packages"
 )
 
 const (
@@ -25,10 +23,8 @@ type Config struct {
 	Bindings, Handlers []string
 	QueryNames         map[string]bool
 	ProviderPrefixes   [][]ProviderRequirement
-	// Planners extend preparation before the project is loaded.
-	Planners []func(*PlanState) error
-	// ExtendSources adds declarations after loading and before route analysis.
-	ExtendSources []func(*PlanState, *Sources) error
+	// Sources prepare and resolve additional declarations in the loaded type universe.
+	Sources []Source
 	// Emitters generate all artifacts from the completed routing plan.
 	Emitters []Emitter
 }
@@ -47,54 +43,50 @@ type Sources struct {
 	Bindings, Handlers []project.Function
 }
 
-// PlanState holds preparation shared by hooks for one generation. Packages
-// collects programmatic package inputs; Project is available to ExtendSources.
-type PlanState struct {
-	Patterns    []string
-	LoadOptions project.LoadOptions
-	Packages    []*packages.Package
-	Project     *project.Project
-	// Declarations caches programmatic declarations by their source AST.
-	Declarations map[*ast.FuncDecl]project.Function
+// Source owns additional input preparation and declaration analysis.
+// Prepare runs before loading; Resolve receives the shared type universe.
+type Source interface {
+	Prepare(*project.LoadOptions) error
+	Resolve(*project.Project) (Sources, error)
 }
 
 // Generate analyzes source packages and writes the generated routing factory.
 func Generate(cfg Config) error {
-	if len(cfg.Handlers) == 0 && len(cfg.ExtendSources) == 0 {
+	if len(cfg.Handlers) == 0 && len(cfg.Sources) == 0 {
 		return fmt.Errorf("configure at least one handler package with Handlers")
 	}
 	dir, err := os.Getwd()
 	if err != nil {
 		return err
 	}
-	state := PlanState{
-		Patterns: make([]string, 0, len(cfg.Handlers)+len(cfg.Bindings)),
-		LoadOptions: project.LoadOptions{
-			Imports:         []string{"context", "net/http"},
-			GeneratedGoFile: GoFileName,
-			Generator:       generatorName,
-		},
+	patterns := make([]string, 0, len(cfg.Handlers)+len(cfg.Bindings))
+	patterns = append(patterns, cfg.Handlers...)
+	patterns = append(patterns, cfg.Bindings...)
+	opts := project.LoadOptions{
+		Imports:         []string{"context", "net/http"},
+		GeneratedGoFile: GoFileName,
+		Generator:       generatorName,
 	}
-	state.Patterns = append(state.Patterns, cfg.Handlers...)
-	state.Patterns = append(state.Patterns, cfg.Bindings...)
-	for _, planner := range cfg.Planners {
-		if err := planner(&state); err != nil {
+	for _, source := range cfg.Sources {
+		if err := source.Prepare(&opts); err != nil {
 			return err
 		}
 	}
-	sources, err := project.Load(dir, state.Patterns, state.LoadOptions)
+	sources, err := project.Load(dir, patterns, opts)
 	if err != nil {
 		return err
 	}
-	state.Project = sources
 	selected := Sources{
 		Bindings: slices.Collect(sources.Functions(sources.InPackages(cfg.Bindings...))),
 		Handlers: slices.Collect(sources.Functions(sources.InPackages(cfg.Handlers...))),
 	}
-	for _, extend := range cfg.ExtendSources {
-		if err := extend(&state, &selected); err != nil {
+	for _, source := range cfg.Sources {
+		additional, err := source.Resolve(sources)
+		if err != nil {
 			return err
 		}
+		selected.Bindings = append(selected.Bindings, additional.Bindings...)
+		selected.Handlers = append(selected.Handlers, additional.Handlers...)
 	}
 	for _, declarations := range [][]project.Function{selected.Bindings, selected.Handlers} {
 		slices.SortFunc(declarations, func(a, b project.Function) int {

@@ -14,11 +14,11 @@ func testSchemaType(importPath, packageName, typeName string) types.Type {
 
 type testPrefixRule struct{ pattern, prefix string }
 
-func testPrefixRules(t *testing.T, rules ...testPrefixRule) []PrefixRule {
+func testPrefixRules(t *testing.T, rules ...testPrefixRule) []prefixRule {
 	t.Helper()
-	var result []PrefixRule
+	var result []prefixRule
 	for _, rule := range rules {
-		parsed, err := NewPrefixRule(rule.pattern, rule.prefix)
+		parsed, err := newPrefixRule(rule.pattern, rule.prefix)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -56,7 +56,7 @@ func TestOpenAPIPackagePrefixGlob(t *testing.T) {
 		{"a//b", "Model"}, {"**/[", "Model"}, {`a\b`, "Model"},
 		{"**", "model"}, {"**", "Model.Name"}, {"**", "Model_Name"}, {"**", "1Model"},
 	} {
-		if _, err := NewPrefixRule(tt.pattern, tt.prefix); err == nil {
+		if _, err := newPrefixRule(tt.pattern, tt.prefix); err == nil {
 			t.Errorf("accepted invalid rule %q -> %q", tt.pattern, tt.prefix)
 		}
 	}

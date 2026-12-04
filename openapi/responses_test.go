@@ -160,7 +160,7 @@ func TestServeResultBranchResponses(t *testing.T) {
 		t.Fatalf("incorrect branch responses: %+v", responses)
 	}
 
-	content, err := Emit("test", []Handler{
+	content, err := emitDocument("test", []handler{
 		{Method: "GET", Path: []string{"one"}, Result: stringType},
 		{Method: "POST", Path: []string{"two"}, Result: types.Typ[types.Int]},
 	}, source)

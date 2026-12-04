@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/generikvault/route"
+	"github.com/generikvault/route/openapi"
 	"github.com/generikvault/route/require"
 	"github.com/generikvault/route/routetest"
 )
@@ -188,7 +189,7 @@ func ServeResult(w http.ResponseWriter, r *http.Request, run func() (any, error)
     json.NewEncoder(w).Encode(value)
 }
 `),
-		routetest.Handlers(`func GetStatus() Response`), route.OpenAPI(),
+		routetest.Handlers(`func GetStatus() Response`), openapi.Enable(),
 		routetest.OutputOpenAPI(&output),
 	)
 	if err != nil {
@@ -235,7 +236,7 @@ func TestOutputErrors(t *testing.T) {
 	if err := route.Generate(routetest.Handlers(`func Get()`)); err == nil || !strings.Contains(err.Error(), "test output emitter") {
 		t.Fatalf("signature sources without redirection: %v", err)
 	}
-	if err := route.Generate(routetest.Handlers(`func Get()`), routetest.OutputOpenAPI(io.Discard)); err == nil || !strings.Contains(err.Error(), "route.OpenAPI") {
+	if err := route.Generate(routetest.Handlers(`func Get()`), routetest.OutputOpenAPI(io.Discard)); err == nil || !strings.Contains(err.Error(), "openapi.Enable") {
 		t.Fatalf("OpenAPI without enabling generation: %v", err)
 	}
 }
@@ -283,8 +284,8 @@ func TestOutputGoSelection(t *testing.T) {
 }
 
 func TestOpenAPIOptionsOrderAndReuse(t *testing.T) {
-	enable := route.OpenAPI()
-	prefix := route.OpenAPIPackagePrefix("route.example", "API")
+	enable := openapi.Enable()
+	prefix := openapi.PackagePrefix("route.example", "API")
 	bindings := routetest.Bindings(`
 import "encoding/json"
 import "net/http"
@@ -309,7 +310,7 @@ func ServeResult(w http.ResponseWriter, r *http.Request, run func() (any, error)
 		{"prefix after repeated enable", []route.Option{enable, prefix, enable}, "APIResponse:"},
 		{"independent configuration", []route.Option{enable}, "ExampleResponse:"},
 		{"prefix enables generation", []route.Option{prefix}, "APIResponse:"},
-		{"prefix rules accumulate", []route.Option{prefix, route.OpenAPIPackagePrefix("route.example", "Other")}, "APIResponse:"},
+		{"prefix rules accumulate", []route.Option{prefix, openapi.PackagePrefix("route.example", "Other")}, "APIResponse:"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var output bytes.Buffer

@@ -12,13 +12,6 @@ type Emitter interface {
 	Emit(*project.Project, Analysis) ([]Artifact, error)
 }
 
-// EmitterFunc adapts a function to Emitter.
-type EmitterFunc func(*project.Project, Analysis) ([]Artifact, error)
-
-func (emit EmitterFunc) Emit(p *project.Project, analysis Analysis) ([]Artifact, error) {
-	return emit(p, analysis)
-}
-
 // Artifact is a named generated file. Header identifies files this generator may
 // replace; Content includes that header. Names are relative destination filenames.
 type Artifact struct {

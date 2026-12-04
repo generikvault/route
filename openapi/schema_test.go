@@ -226,7 +226,7 @@ func TestGeneratedOpenAPIResponses(t *testing.T) {
 	if value == nil { w.WriteHeader(http.StatusNoContent); return }
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(value)`)
-	content, err := Emit("test", []Handler{
+	content, err := emitDocument("test", []handler{
 		{Method: "GET", Path: []string{"object"}, Result: pkg.Scope().Lookup("Object").Type()},
 		{Method: "GET", Path: []string{"empty"}},
 	}, source)

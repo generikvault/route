@@ -5,7 +5,6 @@ import (
 	"go/token"
 
 	"github.com/generikvault/route/internal/generator"
-	"github.com/generikvault/route/internal/openapi"
 )
 
 // Option configures [Generate].
@@ -118,45 +117,6 @@ func QueryByName(name string) Option {
 		}
 		cfg.QueryNames[name] = true
 		return nil
-	}
-}
-
-// OpenAPI enables generation of openapi.yaml alongside the router. The OpenAPI
-// 3.1 document includes handler GoDoc, path and query parameters, and responses
-// defined by ServeResult. Request body schemas are not documented.
-//
-// With this option, keep ServeResult to assignments, declarations, if/else and
-// early returns. Handle run's error before using its result. Write each response
-// directly, without writer aliases or response helpers, using constant status
-// codes and content types. Set Content-Type before writing the status or body.
-//
-// For JSON, use encoding/json's Marshal or NewEncoder(w).Encode, or
-// encoding/json/v2's Marshal, MarshalWrite or MarshalEncode. Write Marshal's
-// bytes with w.Write; pass jsontext.NewEncoder(w) to MarshalEncode. Use one JSON
-// package per ServeResult and omit v2 encoding options. JSON responses require
-// application/json or a +json content type.
-//
-// For text, use http.Error, w.Write, io.WriteString or fmt.Fprint/Fprintf/Fprintln
-// with a non-JSON content type. Unsupported response patterns cause generation
-// errors. Interfaces and custom JSON marshalers have
-// unspecified schemas. Use [OpenAPIPackagePrefix] to customize schema names.
-func OpenAPI() Option {
-	return func(cfg *generator.Config) error {
-		openapi.Enable(cfg)
-		return nil
-	}
-}
-
-// OpenAPIPackagePrefix enables OpenAPI generation and overrides the package
-// prefix of schema names.
-// Pattern is a glob matching full Go import paths.
-// The first matching rule wins.
-// Prefix must be ASCII PascalCase or empty to omit the package prefix.
-// Without a matching rule, the declared package name supplies the prefix.
-// Use distinct prefixes when packages would otherwise produce conflicting names.
-func OpenAPIPackagePrefix(pattern, prefix string) Option {
-	return func(cfg *generator.Config) error {
-		return openapi.PackagePrefix(cfg, pattern, prefix)
 	}
 }
 

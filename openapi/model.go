@@ -1,4 +1,4 @@
-// Package openapi builds OpenAPI documents from analyzed routes and Go types.
+// Package openapi provides route options for generating OpenAPI documents.
 package openapi
 
 import (
@@ -6,25 +6,25 @@ import (
 	"go/types"
 )
 
-// Handler contains the route metadata needed to document an operation.
-type Handler struct {
+// handler contains the route metadata needed to document an operation.
+type handler struct {
 	project.Function
 	Method     string
 	Path       []string
-	PathParams []PathParameter
+	PathParams []pathParameter
 	Remainder  string
 	Result     types.Type
-	Query      []QueryParameter
+	Query      []queryParameter
 }
 
-// PathParameter describes a variable path segment.
-type PathParameter struct {
+// pathParameter describes a variable path segment.
+type pathParameter struct {
 	Name string
 	Type types.Type
 }
 
-// QueryParameter describes a field bound from the URL query.
-type QueryParameter struct {
+// queryParameter describes a field bound from the URL query.
+type queryParameter struct {
 	Name    string
 	Kind    types.BasicKind
 	Pointer bool

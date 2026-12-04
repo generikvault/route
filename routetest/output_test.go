@@ -10,6 +10,12 @@ import (
 	"github.com/generikvault/route/internal/project"
 )
 
+type emitterFunc func(*project.Project, generator.Analysis) ([]generator.Artifact, error)
+
+func (emit emitterFunc) Emit(p *project.Project, analysis generator.Analysis) ([]generator.Artifact, error) {
+	return emit(p, analysis)
+}
+
 func TestOutputEmitterConsumesArtifacts(t *testing.T) {
 	failure := errors.New("later emitter failed")
 	for _, tt := range []struct {
@@ -27,11 +33,11 @@ func TestOutputEmitterConsumesArtifacts(t *testing.T) {
 			cfg := generator.NewConfig()
 			calls := 0
 			cfg.Emitters = []generator.Emitter{
-				generator.EmitterFunc(func(*project.Project, generator.Analysis) ([]generator.Artifact, error) {
+				emitterFunc(func(*project.Project, generator.Analysis) ([]generator.Artifact, error) {
 					calls++
 					return []generator.Artifact{{Name: generator.GoFileName, Content: []byte("package example\nfunc Handler() {}\n")}}, nil
 				}),
-				generator.EmitterFunc(func(*project.Project, generator.Analysis) ([]generator.Artifact, error) {
+				emitterFunc(func(*project.Project, generator.Analysis) ([]generator.Artifact, error) {
 					calls++
 					return []generator.Artifact{{Name: tt.additionalName}}, tt.emitError
 				}),
@@ -67,7 +73,7 @@ func TestOutputEmitterMustFollowEmitterOptions(t *testing.T) {
 	if err := OutputGo(&output)(&cfg); err != nil {
 		t.Fatal(err)
 	}
-	cfg.Emitters = append(cfg.Emitters, generator.EmitterFunc(func(*project.Project, generator.Analysis) ([]generator.Artifact, error) {
+	cfg.Emitters = append(cfg.Emitters, emitterFunc(func(*project.Project, generator.Analysis) ([]generator.Artifact, error) {
 		t.Fatal("late emitter must not run")
 		return nil, nil
 	}))
@@ -80,7 +86,7 @@ func TestOutputEmitterMustFollowEmitterOptions(t *testing.T) {
 func TestLastOutputEmitterWins(t *testing.T) {
 	cfg := generator.NewConfig()
 	calls := 0
-	cfg.Emitters = []generator.Emitter{generator.EmitterFunc(func(*project.Project, generator.Analysis) ([]generator.Artifact, error) {
+	cfg.Emitters = []generator.Emitter{emitterFunc(func(*project.Project, generator.Analysis) ([]generator.Artifact, error) {
 		calls++
 		return []generator.Artifact{{Name: generator.GoFileName, Content: []byte("package example\nfunc Handler() {}\n")}}, nil
 	})}

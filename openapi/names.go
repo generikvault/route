@@ -11,30 +11,30 @@ import (
 	"github.com/ettle/strcase"
 )
 
-// PrefixRule overrides the schema prefix for matching Go import paths.
-type PrefixRule struct {
+// prefixRule overrides the schema prefix for matching Go import paths.
+type prefixRule struct {
 	parts  []string
 	prefix string
 }
 
-// NewPrefixRule validates an import-path glob and schema prefix.
-func NewPrefixRule(pattern, prefix string) (PrefixRule, error) {
-	rule := PrefixRule{parts: strings.Split(pattern, "/"), prefix: prefix}
+// newPrefixRule validates an import-path glob and schema prefix.
+func newPrefixRule(pattern, prefix string) (prefixRule, error) {
+	rule := prefixRule{parts: strings.Split(pattern, "/"), prefix: prefix}
 	for _, part := range rule.parts {
 		if part == "" || part == "." || part == ".." || strings.Contains(part, `\`) {
-			return rule, fmt.Errorf("OpenAPIPackagePrefix: invalid import-path glob %q", pattern)
+			return rule, fmt.Errorf("openapi.PackagePrefix: invalid import-path glob %q", pattern)
 		}
 		if _, err := path.Match(part, ""); err != nil {
-			return rule, fmt.Errorf("OpenAPIPackagePrefix: glob %q: %w", pattern, err)
+			return rule, fmt.Errorf("openapi.PackagePrefix: glob %q: %w", pattern, err)
 		}
 	}
 	if prefix != "" && !isSchemaName(prefix) {
-		return rule, fmt.Errorf("OpenAPIPackagePrefix: prefix %q must be ASCII PascalCase or empty", prefix)
+		return rule, fmt.Errorf("openapi.PackagePrefix: prefix %q must be ASCII PascalCase or empty", prefix)
 	}
 	return rule, nil
 }
 
-func (r PrefixRule) matches(importPath string) bool {
+func (r prefixRule) matches(importPath string) bool {
 	parts := strings.Split(importPath, "/")
 	type position struct{ pattern, path int }
 	seen := make(map[position]bool)

@@ -10,6 +10,12 @@ import (
 	"github.com/generikvault/route/internal/project"
 )
 
+type emitterFunc func(*project.Project, Analysis) ([]Artifact, error)
+
+func (emit emitterFunc) Emit(p *project.Project, analysis Analysis) ([]Artifact, error) {
+	return emit(p, analysis)
+}
+
 func TestAdditionalArtifacts(t *testing.T) {
 	dir := t.TempDir()
 	for name, content := range map[string]string{
@@ -37,14 +43,14 @@ func TestAdditionalArtifacts(t *testing.T) {
 			called := false
 			cfg := NewConfig()
 			cfg.Handlers = []string{"example.com/emission"}
-			cfg.Emitters = append(cfg.Emitters, EmitterFunc(func(p *project.Project, plan Analysis) ([]Artifact, error) {
+			cfg.Emitters = append(cfg.Emitters, emitterFunc(func(p *project.Project, plan Analysis) ([]Artifact, error) {
 				if len(plan.Routes) != 1 || plan.Routes[0].Func.Name() != "Get" {
 					t.Fatal("emitter did not receive the completed routing plan")
 				}
 				return []Artifact{{Name: tt.artifactName, Content: []byte("routes")}}, tt.emitError
 			}))
 			emitters := cfg.Emitters
-			cfg.Emitters = []Emitter{EmitterFunc(func(p *project.Project, analysis Analysis) ([]Artifact, error) {
+			cfg.Emitters = []Emitter{emitterFunc(func(p *project.Project, analysis Analysis) ([]Artifact, error) {
 				artifacts, err := EmitAll(p, analysis, emitters...)
 				if err != nil {
 					return nil, err

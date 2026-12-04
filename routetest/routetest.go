@@ -16,8 +16,8 @@ import (
 
 	"github.com/generikvault/route"
 	"github.com/generikvault/route/internal/generator"
-	"github.com/generikvault/route/internal/openapi"
 	"github.com/generikvault/route/internal/project"
+	"github.com/generikvault/route/openapi"
 )
 
 // Bindings adds Go provider declarations. Handlers and Bindings declarations
@@ -37,11 +37,18 @@ func declarations(source, role string) route.Option {
 		source = "package example\n" + source
 	}
 	return func(cfg *generator.Config) error {
-		input := &declarationInput{}
-		cfg.Planners = append(cfg.Planners, input.plan(source, role, func() bool { return hasOutputEmitter(cfg) }))
-		cfg.ExtendSources = append(cfg.ExtendSources, func(state *generator.PlanState, selected *generator.Sources) error {
-			return input.extend(state, selected, role)
-		})
+		var input *declarationSet
+		for _, candidate := range cfg.Sources {
+			if existing, ok := candidate.(*declarationSet); ok {
+				input = existing
+				break
+			}
+		}
+		if input == nil {
+			input = &declarationSet{outputEnabled: func() bool { return hasOutputEmitter(cfg) }}
+			cfg.Sources = append(cfg.Sources, input)
+		}
+		input.inputs = append(input.inputs, declarationInput{source: source, role: role})
 		return nil
 	}
 }
@@ -100,13 +107,13 @@ func OutputGo(w io.Writer, functions ...string) route.Option {
 }
 
 // OutputOpenAPI redirects the complete generated specification to w instead of
-// writing files. Enable generation with route.OpenAPI or route.OpenAPIPackagePrefix.
+// writing files. Enable generation with openapi.Enable or openapi.PackagePrefix.
 // Place it after all emitter options. As with OutputGo, the last output option
 // wins and generated Go is not compiled.
 func OutputOpenAPI(w io.Writer) route.Option {
 	return output(w, openapi.FileName, func(specification []byte) ([]byte, error) {
 		if specification == nil {
-			return nil, fmt.Errorf("routetest.OutputOpenAPI: requires route.OpenAPI() or route.OpenAPIPackagePrefix()")
+			return nil, fmt.Errorf("routetest.OutputOpenAPI: requires openapi.Enable() or openapi.PackagePrefix()")
 		}
 		return specification, nil
 	})
