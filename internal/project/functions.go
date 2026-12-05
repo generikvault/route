@@ -25,8 +25,11 @@ func (f Function) String() string {
 	return fmt.Sprintf("%s at %s", f.Func.FullName(), f.Position)
 }
 
-// PackageFunctions returns declarations from a type-checked package, sorted by name.
-func PackageFunctions(pkg *packages.Package) []Function {
+// packageFunctions returns declarations from a type-checked package, sorted by name.
+func packageFunctions(pkg *packages.Package) []Function {
+	if len(pkg.Syntax) == 0 {
+		return []Function{}
+	}
 	decls := make(map[*types.Func]*ast.FuncDecl)
 	for _, file := range pkg.Syntax {
 		for _, node := range file.Decls {
@@ -56,8 +59,8 @@ func PackageFunctions(pkg *packages.Package) []Function {
 		case *types.TypeName:
 			if !obj.IsAlias() {
 				named := obj.Type().(*types.Named)
-				for i := 0; i < named.NumMethods(); i++ {
-					add(named.Method(i))
+				for method := range named.Methods() {
+					add(method)
 				}
 			}
 		}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"maps"
 
 	"github.com/generikvault/route"
 	"github.com/generikvault/route/internal/generator"
@@ -37,12 +38,8 @@ func (env Env) synthetic(cfg generator.Config) error {
 		return err
 	}
 	packages := make(map[string]string, len(syntheticPackages)+len(env.Packages))
-	for path, content := range syntheticPackages {
-		packages[path] = content
-	}
-	for path, content := range env.Packages {
-		packages[path] = content
-	}
+	maps.Copy(packages, syntheticPackages)
+	maps.Copy(packages, env.Packages)
 	sources := make(map[string]project.PackageSource, len(packages)+1)
 	for path, content := range packages {
 		fset := token.NewFileSet()
@@ -77,7 +74,7 @@ func (env Env) synthetic(cfg generator.Config) error {
 	}
 	for path, names := range map[string][]string{"context": {"Context"}, "net/http": {"Request", "ResponseWriter"}} {
 		for _, name := range names {
-			if p.Package(path).Scope().Lookup(name) == nil {
+			if p.Package(path).Types().Scope().Lookup(name) == nil {
 				return fmt.Errorf("%s.%s is required by routing", path, name)
 			}
 		}

@@ -4,7 +4,6 @@ package project
 import (
 	"fmt"
 	"go/token"
-	"go/types"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,11 +14,10 @@ import (
 
 // Project contains packages loaded in one type universe.
 type Project struct {
-	dir, root    string
-	goFile       string
-	destination  destination
-	packages     map[string]*types.Package
-	declarations map[string][]Function
+	dir, root   string
+	goFile      string
+	destination destination
+	packages    map[string]*Package
 }
 
 type destination struct {
@@ -58,7 +56,7 @@ func New(dst Destination) (*Project, error) {
 	}
 	return &Project{
 		destination: destination{name: dst.PackageName, importPath: dst.ImportPath, moduleName: moduleName, names: dst.ReservedNames},
-		packages:    make(map[string]*types.Package), declarations: make(map[string][]Function),
+		packages:    make(map[string]*Package),
 	}, nil
 }
 
@@ -116,59 +114,29 @@ func (p *Project) loadSources(paths, imports []string, overlay map[string][]byte
 	if err != nil {
 		return err
 	}
-	relevant := make([]*packages.Package, 0, len(pkgs))
-	for _, pkg := range pkgs {
-		if !sourcePackage(pkg) {
+	pkgs = slices.DeleteFunc(pkgs, func(pkg *packages.Package) bool { return !sourcePackage(pkg) })
+	for _, raw := range pkgs {
+		if len(raw.GoFiles) == 0 {
 			continue
 		}
-		// Declarations in the destination itself are referenced locally. Only
-		// other source packages can introduce an import cycle back to the output.
-		selected := slices.Contains(paths, pkg.PkgPath)
-		if len(pkg.GoFiles) != 0 {
-			selected = selected || slices.Contains(paths, filepath.Dir(pkg.GoFiles[0]))
+		dir := filepath.Dir(raw.GoFiles[0])
+		if !slices.Contains(paths, raw.PkgPath) && !slices.Contains(paths, dir) {
+			continue
 		}
-		if pkg.PkgPath != p.destination.importPath && selected && dependsOn(pkg, p.destination.importPath) {
-			return fmt.Errorf("%s depends on output package %s, creating an import cycle", pkg.PkgPath, p.destination.importPath)
+		// Check this before type errors caused by masking the generated output.
+		if raw.PkgPath != p.destination.importPath && dependsOn(raw, p.destination.importPath) {
+			return fmt.Errorf("%s depends on output package %s, creating an import cycle", raw.PkgPath, p.destination.importPath)
 		}
-		relevant = append(relevant, pkg)
 	}
-	if err := packageErrors(relevant...); err != nil {
+	if err := packageErrors(pkgs...); err != nil {
 		return err
 	}
-	p.packages = make(map[string]*types.Package, 2*len(relevant))
-	var addTypes func(*types.Package)
-	addTypes = func(pkg *types.Package) {
-		if pkg == nil || p.packages[pkg.Path()] != nil {
-			return
-		}
-		p.packages[pkg.Path()] = pkg
-		for _, imported := range pkg.Imports() {
-			addTypes(imported)
-		}
-	}
-	for _, pkg := range relevant {
-		addTypes(pkg.Types)
-	}
-	p.declarations = make(map[string][]Function, 2*len(relevant))
-	for _, pkg := range relevant {
-		if len(pkg.GoFiles) == 0 {
-			continue
-		}
-		dir := filepath.Dir(pkg.GoFiles[0])
-		if slices.Contains(paths, pkg.PkgPath) || slices.Contains(paths, dir) {
-			functions := PackageFunctions(pkg)
-			p.declarations[pkg.PkgPath] = functions
-			p.declarations[dir] = functions
-			p.packages[dir] = pkg.Types
-		}
-	}
 
+	p.packages = make(map[string]*Package, 2*len(pkgs))
+	for _, raw := range pkgs {
+		p.addPackage(raw)
+	}
 	return nil
-}
-
-// Package returns loaded types by import path or selected absolute directory.
-func (p *Project) Package(path string) *types.Package {
-	return p.packages[path]
 }
 
 // sourcePackage reports whether a package is a library available in the active build.

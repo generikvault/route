@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/types"
+	"maps"
 	"slices"
 	"strings"
 
@@ -43,10 +44,7 @@ func (p *Project) AddSources(sources map[string]PackageSource) error {
 		}
 	}
 	if p.packages == nil {
-		p.packages = make(map[string]*types.Package)
-	}
-	if p.declarations == nil {
-		p.declarations = make(map[string][]Function)
+		p.packages = make(map[string]*Package)
 	}
 	// Disk packages cannot import provided sources. Reject overlapping identities
 	// rather than silently discarding either the loaded types or supplied syntax.
@@ -56,10 +54,8 @@ func (p *Project) AddSources(sources map[string]PackageSource) error {
 		}
 	}
 	importer := sourceImporter{p: p, sources: sources}
-	paths := make([]string, 0, len(sources))
-	for path := range sources {
-		paths = append(paths, path)
-	}
+
+	paths := slices.AppendSeq(make([]string, 0, len(sources)), maps.Keys(sources))
 	slices.Sort(paths)
 	for _, path := range paths {
 		if _, err := importer.Import(path); err != nil {
@@ -74,7 +70,7 @@ func (importer *sourceImporter) Import(path string) (*types.Package, error) {
 		return types.Unsafe, nil
 	}
 	if pkg := importer.p.Package(path); pkg != nil {
-		return pkg, nil
+		return pkg.Types(), nil
 	}
 	source, ok := importer.sources[path]
 	if !ok {
@@ -95,9 +91,7 @@ func (importer *sourceImporter) Import(path string) (*types.Package, error) {
 	if err != nil {
 		return nil, fmt.Errorf("check provided package %q: %w", path, err)
 	}
-	importer.p.packages[path] = typed
-	importer.p.declarations[path] = PackageFunctions(&packages.Package{
-		Types: typed, TypesInfo: info, Fset: source.FileSet, Syntax: source.Files,
-	})
+	raw := &packages.Package{PkgPath: path, Name: typed.Name(), Types: typed, TypesInfo: info, Fset: source.FileSet, Syntax: source.Files}
+	importer.p.packages[path] = &Package{raw: raw}
 	return typed, nil
 }

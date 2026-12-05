@@ -20,7 +20,7 @@ type prefixRule struct {
 // newPrefixRule validates an import-path glob and schema prefix.
 func newPrefixRule(pattern, prefix string) (prefixRule, error) {
 	rule := prefixRule{pattern: pattern, prefix: prefix}
-	for _, part := range strings.Split(pattern, "/") {
+	for part := range strings.SplitSeq(pattern, "/") {
 		if part == "" || part == "." || part == ".." || strings.Contains(part, `\`) {
 			return rule, fmt.Errorf("openapi.PackagePrefix: invalid import-path glob %q", pattern)
 		}
@@ -68,11 +68,12 @@ func (s *jsonSchemas) typeName(typ types.Type) string {
 	switch typ := typ.(type) {
 	case *types.Named:
 		prefix := s.packagePrefix(typ.Obj().Pkg())
-		name := joinSchemaPrefix(prefix, strcase.ToGoPascal(typ.Obj().Name()))
-		for i := 0; i < typ.TypeArgs().Len(); i++ {
-			name += s.typeName(typ.TypeArgs().At(i))
+		var name strings.Builder
+		name.WriteString(joinSchemaPrefix(prefix, strcase.ToGoPascal(typ.Obj().Name())))
+		for t := range typ.TypeArgs().Types() {
+			name.WriteString(s.typeName(t))
 		}
-		return name
+		return name.String()
 	case *types.Pointer:
 		return "Pointer" + s.typeName(typ.Elem())
 	case *types.Slice:
@@ -82,11 +83,12 @@ func (s *jsonSchemas) typeName(typ types.Type) string {
 	case *types.Map:
 		return "Map" + s.typeName(typ.Key()) + s.typeName(typ.Elem())
 	case *types.Struct:
-		name := "Struct"
-		for i := 0; i < typ.NumFields(); i++ {
-			name += strcase.ToGoPascal(typ.Field(i).Name()) + s.typeName(typ.Field(i).Type())
+		var name strings.Builder
+		name.WriteString("Struct")
+		for field := range typ.Fields() {
+			name.WriteString(strcase.ToGoPascal(field.Name()));name.WriteString(s.typeName(field.Type()))
 		}
-		return name
+		return name.String()
 	default:
 		return strcase.ToGoPascal(types.TypeString(typ, s.packagePrefix))
 	}

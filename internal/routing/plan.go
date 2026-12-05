@@ -67,8 +67,8 @@ var (
 )
 
 func loadRoutingTypes(p *project.Project) routingTypes {
-	contextScope := p.Package("context").Scope()
-	httpScope := p.Package("net/http").Scope()
+	contextScope := p.Package("context").Types().Scope()
+	httpScope := p.Package("net/http").Types().Scope()
 	return routingTypes{
 		context: contextScope.Lookup("Context").Type(),
 		request: types.NewPointer(httpScope.Lookup("Request").Type()),
@@ -174,8 +174,8 @@ func planHandler(decl project.Function, method string, source routingTypes, gett
 		handler.receiver = true
 		params = append(params, recv)
 	}
-	for i := 0; i < sig.Params().Len(); i++ {
-		params = append(params, sig.Params().At(i))
+	for v := range sig.Params().Variables() {
+		params = append(params, v)
 	}
 	for i, param := range params {
 		name, typ := param.Name(), param.Type()

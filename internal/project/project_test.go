@@ -144,6 +144,10 @@ func TestLoadDependencyTypes(t *testing.T) {
 			t.Errorf("declarations in %s = %v, want %v", path, names, want)
 		}
 	}
+	raw := p.Package(fixture + "providers").raw
+	if raw.PkgPath != fixture+"providers" || raw.Types != p.Package(fixture+"providers").Types() || raw.TypesInfo == nil || raw.Fset == nil || len(raw.Syntax) == 0 {
+		t.Fatal("selected package did not retain its raw syntax and type information")
+	}
 	functions := lookupFunctions(t, p, fixture+"providers")
 	byDirectory := lookupFunctions(t, p, dir)
 	if p.Package(dir) != p.Package(fixture+"providers") || len(byDirectory) != len(functions) || len(functions) == 0 {
@@ -157,7 +161,7 @@ func TestLoadDependencyTypes(t *testing.T) {
 			if fn.Decl == nil || fn.Decl.Body == nil || fn.Info == nil || !strings.Contains(fn.Doc, "parses the ID") {
 				t.Fatalf("selected source metadata is missing: %+v", fn)
 			}
-			if !types.Identical(fn.Func.Signature().Results().At(0).Type(), model.Scope().Lookup("ID").Type()) {
+			if !types.Identical(fn.Func.Signature().Results().At(0).Type(), model.Types().Scope().Lookup("ID").Type()) {
 				t.Fatal("dependency types do not share the selected package's type universe")
 			}
 			return

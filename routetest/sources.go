@@ -49,7 +49,7 @@ func (env Env) declarations() (project.PackageSource, *declarationSet, error) {
 }
 
 func (input *declarationSet) Resolve(p *project.Project) (generator.Sources, error) {
-	pkg, _ := p.LookupPackage("route.example")
+	pkg := p.Package("route.example")
 	var selected generator.Sources
 	for _, fn := range pkg.Functions() {
 		switch input.roles[fn.Decl] {

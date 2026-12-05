@@ -4,13 +4,15 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
-	"slices"
+	"path/filepath"
+
+	"golang.org/x/tools/go/packages"
 )
 
-// Package is a read-only view of types and selected source declarations loaded
-// in the project's shared type universe. Type objects must not be mutated.
+// Package holds a loaded Go package and lazily collects its source declarations.
+// Raw syntax and type information must be treated as read-only.
 type Package struct {
-	types     *types.Package
+	raw       *packages.Package
 	functions []Function
 }
 
@@ -21,17 +23,46 @@ type PackageSource struct {
 	Files   []*ast.File
 }
 
-func (pkg Package) Types() *types.Package { return pkg.types }
+func (pkg *Package) Types() *types.Package { return pkg.raw.Types }
 
-// Functions returns a copy of the declaration list. Referenced syntax and type
-// information remain shared and must be treated as read-only.
-func (pkg Package) Functions() []Function { return slices.Clone(pkg.functions) }
-
-// LookupPackage returns a package by import path or selected absolute directory.
-func (p *Project) LookupPackage(path string) (Package, bool) {
-	typed := p.Package(path)
-	if typed == nil {
-		return Package{}, false
+// Functions collects and caches declarations on first access. The returned slice
+// and its referenced syntax and type information must be treated as read-only.
+func (pkg *Package) Functions() []Function {
+	if pkg.functions == nil {
+		pkg.functions = packageFunctions(pkg.raw)
 	}
-	return Package{types: typed, functions: p.declarations[path]}, true
+	return pkg.functions
+}
+
+// Package returns a loaded package by import path or absolute directory.
+func (p *Project) Package(path string) *Package { return p.packages[path] }
+
+// addPackage registers a package and its imports in the shared type universe.
+func (p *Project) addPackage(raw *packages.Package) {
+	if raw.Types == nil {
+		return
+	}
+	path := raw.Types.Path()
+	pkg, exists := p.packages[path]
+	if !exists {
+		pkg = &Package{}
+		p.packages[path] = pkg
+	}
+	pkg.raw = raw
+	if len(raw.GoFiles) != 0 {
+		p.packages[filepath.Dir(raw.GoFiles[0])] = pkg
+	}
+	if exists {
+		return
+	}
+	for _, imported := range raw.Types.Imports() {
+		if p.packages[imported.Path()] != nil {
+			continue
+		}
+		dependency := raw.Imports[imported.Path()]
+		if dependency == nil || dependency.Types == nil {
+			dependency = &packages.Package{PkgPath: imported.Path(), Name: imported.Name(), Types: imported}
+		}
+		p.addPackage(dependency)
+	}
 }

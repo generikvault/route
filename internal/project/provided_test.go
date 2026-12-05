@@ -30,7 +30,10 @@ func parsedSource(t *testing.T, source string) PackageSource {
 
 func lookupFunctions(t *testing.T, p *Project, path string) []Function {
 	t.Helper()
-	pkg, _ := p.LookupPackage(path)
+	pkg := p.Package(path)
+	if pkg == nil {
+		return nil
+	}
 	return pkg.Functions()
 }
 
@@ -54,9 +57,13 @@ func Get(value z.Value)`),
 	if err := p.AddSources(sources); err != nil {
 		t.Fatal(err)
 	}
+	raw := p.Package(root).raw
+	if raw.Fset != sources[root].FileSet || len(raw.Syntax) != 1 || raw.Syntax[0] != sources[root].Files[0] || raw.TypesInfo == nil {
+		t.Fatal("provided package did not retain its raw syntax and type information")
+	}
 	for _, path := range []string{root, "example.com/b"} {
 		function := lookupFunctions(t, p, path)[0].Func
-		if !types.Identical(function.Signature().Params().At(0).Type(), p.Package(dependency).Scope().Lookup("Value").Type()) {
+		if !types.Identical(function.Signature().Params().At(0).Type(), p.Package(dependency).Types().Scope().Lookup("Value").Type()) {
 			t.Fatal("provided functions have a different import type identity")
 		}
 	}
@@ -114,8 +121,8 @@ func TestProvidedEmptyPackageCanBeSelected(t *testing.T) {
 	if err := p.AddSources(map[string]PackageSource{"example.com/empty": parsedSource(t, "package empty")}); err != nil {
 		t.Fatal(err)
 	}
-	pkg, ok := p.LookupPackage("example.com/empty")
-	if !ok || len(pkg.Functions()) != 0 {
+	pkg := p.Package("example.com/empty")
+	if pkg == nil || len(pkg.Functions()) != 0 {
 		t.Fatal("provided empty package was not selected")
 	}
 }

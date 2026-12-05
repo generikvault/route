@@ -20,7 +20,7 @@ type providerSegment struct {
 func providerPath(doc string, params *types.Tuple) ([]providerSegment, error) {
 	var segments []providerSegment
 	used := make(map[int]bool)
-	for _, line := range strings.Split(doc, "\n") {
+	for line := range strings.SplitSeq(doc, "\n") {
 		value, found := strings.CutPrefix(line, "Path:")
 		if !found {
 			continue

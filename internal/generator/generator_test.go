@@ -31,18 +31,18 @@ func TestBuildUsesProvidedProject(t *testing.T) {
 				if loaded != p {
 					t.Fatal("Resolve received another project")
 				}
-				pkg, _ := loaded.LookupPackage(path)
+				pkg := loaded.Package(path)
 				return Sources{Handlers: pkg.Functions()}, nil
 			},
 		}},
 		Analyzer: analyzerFunc(func(loaded *project.Project, sources Sources) (Analysis, error) {
-			if loaded != p || len(sources.Handlers) != 1 || sources.Handlers[0].Func.Pkg() != p.Package(path) {
+			if loaded != p || len(sources.Handlers) != 1 || sources.Handlers[0].Func.Pkg() != p.Package(path).Types() {
 				t.Fatal("analysis did not receive the loaded declarations")
 			}
 			return Analysis{ServeResult: sources.Handlers[0]}, nil
 		}),
 		Emitters: []Emitter{emitterFunc(func(loaded *project.Project, analysis Analysis) ([]Artifact, error) {
-			if loaded != p || analysis.ServeResult.Func.Pkg() != p.Package(path) {
+			if loaded != p || analysis.ServeResult.Func.Pkg() != p.Package(path).Types() {
 				t.Fatal("emission did not receive the analysis result")
 			}
 			return []Artifact{{Name: "result.go", Content: []byte("generated")}}, nil

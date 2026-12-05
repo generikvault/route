@@ -42,7 +42,7 @@ func selectFunctions(p *project.Project, pattern string, paths []string) ([]proj
 	var functions []project.Function
 	matched := false
 	for _, path := range paths {
-		if pkg, ok := p.LookupPackage(path); ok {
+		if pkg := p.Package(path); pkg != nil {
 			matched = true
 			functions = append(functions, pkg.Functions()...)
 		}

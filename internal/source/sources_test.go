@@ -34,7 +34,7 @@ func TestPackageSourcesShareTypes(t *testing.T) {
 				t.Fatal("expected provider and handler in their respective source roles")
 			}
 			result := binding.Signature().Results().At(0).Type()
-			if !types.Identical(result, handler.Signature().Params().At(0).Type()) || !types.Identical(result, p.Package("github.com/generikvault/route/internal/fixture/app/model").Scope().Lookup("ID").Type()) {
+			if !types.Identical(result, handler.Signature().Params().At(0).Type()) || !types.Identical(result, p.Package("github.com/generikvault/route/internal/fixture/app/model").Types().Scope().Lookup("ID").Type()) {
 				t.Fatal("sources do not share the loaded type universe")
 			}
 			return generator.Analysis{}, nil
