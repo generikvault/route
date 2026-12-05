@@ -11,12 +11,12 @@ import (
 // handler documentation and query declarations become OpenAPI documentation.
 func ExampleEnable() {
 	err := (routetest.Env{
-		Handlers: []string{`
+		Packages: map[string]string{"route.example": `
 // GetStatus reports service health.
 func GetStatus(filter struct{ Verbose *bool })
 `},
 		OutputOpenAPI: os.Stdout,
-	}).Synthetic(openapi.Enable(),
+	}).Synthetic(route.Handlers("route.example"), openapi.Enable(),
 		route.QueryByName("filter"))
 	if err != nil {
 		panic(err)
@@ -70,10 +70,10 @@ func NewEncoder(interface { Write([]byte) (int, error) }) *Encoder
 func (*Encoder) Encode(any) error
 `,
 			"example.com/model": `package model; type Database struct{ ID string }`,
-		},
-		Bindings: []string{`
+			"route.example": `
 import "encoding/json"
 import "net/http"
+import "example.com/model"
 func ServeResult(w http.ResponseWriter, r *http.Request, run func() (any, error)) {
     value, err := run()
     if err != nil {
@@ -83,13 +83,11 @@ func ServeResult(w http.ResponseWriter, r *http.Request, run func() (any, error)
     w.Header().Set("Content-Type", "application/json")
     json.NewEncoder(w).Encode(value)
 }
-`},
-		Handlers: []string{`
-import "example.com/model"
 func GetDatabase() model.Database
-`},
+`,
+		},
 		OutputOpenAPI: os.Stdout,
-	}).Synthetic(openapi.Enable(),
+	}).Synthetic(route.Handlers("route.example"), route.Bindings("route.example"), openapi.Enable(),
 		openapi.PackagePrefix("example.com/model", "API"))
 	if err != nil {
 		panic(err)

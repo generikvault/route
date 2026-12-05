@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/generikvault/route"
 	"github.com/generikvault/route/internal/generator"
 	"github.com/generikvault/route/internal/project"
 	"github.com/generikvault/route/internal/routing"
@@ -35,8 +36,8 @@ func TestOutputWithAdditionalEmitters(t *testing.T) {
 	for _, emitError := range []error{nil, failure} {
 		var output bytes.Buffer
 		called := false
-		env := Env{Handlers: []string{"func Get()"}, OutputGo: &output, GoFunctions: []string{"Handler"}}
-		err := env.Synthetic(func(cfg *generator.Config) error {
+		env := Env{Packages: map[string]string{"route.example": "func Get()"}, OutputGo: &output, GoFunctions: []string{"Handler"}}
+		err := env.Synthetic(route.Handlers("route.example"), func(cfg *generator.Config) error {
 			cfg.Emitters = append(cfg.Emitters, emitterFunc(func(*project.Project, generator.Analysis) ([]generator.Artifact, error) {
 				called = true
 				return []generator.Artifact{{Name: "extra.txt"}}, emitError
@@ -58,7 +59,7 @@ func TestOutputWithAdditionalEmitters(t *testing.T) {
 
 func TestOutputsCanBeCombined(t *testing.T) {
 	var code, specification bytes.Buffer
-	err := (Env{Handlers: []string{"func Get()"}, OutputGo: &code, OutputOpenAPI: &specification}).Synthetic(openapi.Enable())
+	err := (Env{Packages: map[string]string{"route.example": "func Get()"}, OutputGo: &code, OutputOpenAPI: &specification}).Synthetic(route.Handlers("route.example"), openapi.Enable())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +68,7 @@ func TestOutputsCanBeCombined(t *testing.T) {
 	}
 	code.Reset()
 	specification.Reset()
-	err = (Env{Handlers: []string{"func Get()"}, OutputGo: &code, GoFunctions: []string{"missing"}, OutputOpenAPI: &specification}).Synthetic(openapi.Enable())
+	err = (Env{Packages: map[string]string{"route.example": "func Get()"}, OutputGo: &code, GoFunctions: []string{"missing"}, OutputOpenAPI: &specification}).Synthetic(route.Handlers("route.example"), openapi.Enable())
 	if err == nil || code.Len() != 0 || specification.Len() != 0 {
 		t.Fatalf("render failure wrote output: %v, %q, %q", err, code.String(), specification.String())
 	}

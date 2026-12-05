@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/generikvault/route"
 	"github.com/generikvault/route/internal/generator"
 	"github.com/generikvault/route/internal/project"
 	"github.com/generikvault/route/internal/routing"
@@ -13,7 +14,7 @@ import (
 func TestAnalysisOwnsItsEmissionPlan(t *testing.T) {
 	cfg := routing.NewConfig()
 	goEmitter := cfg.Emitters[0]
-	env := Env{Handlers: []string{"func GetFirst(); func PostSecond()"}, OutputGo: &bytes.Buffer{}}
+	env := Env{Packages: map[string]string{"route.example": "func GetFirst(); func PostSecond()"}, OutputGo: &bytes.Buffer{}}
 	var p *project.Project
 	var sources generator.Sources
 	compiler := cfg.Analyzer
@@ -21,6 +22,9 @@ func TestAnalysisOwnsItsEmissionPlan(t *testing.T) {
 		p, sources = loaded, selected
 		return compiler.Analyze(loaded, selected)
 	})
+	if err := route.Handlers("route.example")(&cfg); err != nil {
+		t.Fatal(err)
+	}
 	if err := env.synthetic(cfg); err != nil {
 		t.Fatal(err)
 	}

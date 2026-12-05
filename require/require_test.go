@@ -39,7 +39,7 @@ type V2 struct{}
 func TestGenerateProviderPrefix(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("PATH", t.TempDir())
-	const bindings = `import bindings "github.com/generikvault/route/require_test"
+	const bindings = `
 type Resource struct{}
 func Authenticated(use func(bindings.User) error) error { return use(bindings.User{}) }
 func Public() bindings.PublicAccess { return bindings.PublicAccess{} }
@@ -134,6 +134,8 @@ func (receiver Controller) Get(query struct{ Limit int }) {}`,
 			var output bytes.Buffer
 			output.WriteString(previous)
 			options := []route.Option{
+				route.Handlers("route.example"),
+				route.Bindings("route.example"),
 				route.QueryByName("query"),
 				require.ProviderPrefix(
 					require.ExactlyOne(require.Type[User](), require.Type[PublicAccess]()),
@@ -144,12 +146,15 @@ func (receiver Controller) Get(query struct{ Limit int }) {}`,
 				options = append(options, tt.extra)
 			}
 			env := routetest.Env{
-				Packages: map[string]string{"github.com/generikvault/route/require_test": "package require_test; type User struct{}; type PublicAccess struct{}; type V2 struct{}"},
-				Bindings: []string{bindings}, Handlers: []string{handlerImports + tt.handlers}, OutputGo: &output,
+				Packages: map[string]string{
+					"github.com/generikvault/route/require_test": "package require_test; type User struct{}; type PublicAccess struct{}; type V2 struct{}",
+					"route.example": handlerImports + bindings + tt.handlers,
+				},
+				OutputGo: &output,
 			}
 			err := env.Synthetic(options...)
 			if tt.wantError != "" {
-				if err == nil || !strings.Contains(err.Error(), tt.wantError) || !strings.Contains(err.Error(), ".Get at handlers_2.go:") {
+				if err == nil || !strings.Contains(err.Error(), tt.wantError) || !strings.Contains(err.Error(), ".Get at route.example.go:") {
 					t.Fatalf("generation error %v; want %q and handler location", err, tt.wantError)
 				}
 				if output.String() != previous {

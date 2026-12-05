@@ -5,20 +5,21 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/generikvault/route"
 	"github.com/generikvault/route/routetest"
 )
 
 func TestGenerateDiagnostics(t *testing.T) {
 	// These cases exercise analysis diagnostics; package loading, output
 	// preservation and compilation are covered by TestGeneratePreservesOutput.
-	const providers = `package example
+	const providers = `package providers
 // Path: {argname}/{id}
 func Int(id string) (int, error)
 // Path: files/{tail...}
 func TailByName(tail []string) []string
 func Any() any
 `
-	const serveResult = `package example
+	const serveResult = `package providers
 import "net/http"
 func ServeResult(http.ResponseWriter, *http.Request, func() (any, error)) {}
 func ScopedByName(use func(string) error) error { return use("") }
@@ -33,26 +34,26 @@ func ScopedByName(use func(string) error) error { return use("") }
 		{
 			name:        "ambiguous",
 			bindings:    providers + "func AlsoInt() int { return 1 }\n",
-			diagnostics: []string{"ambiguous", "newsID", "AlsoInt", ".Int", "bindings_1.go:"},
+			diagnostics: []string{"ambiguous", "newsID", "AlsoInt", ".Int", "route.providers.go:"},
 		},
 		{
 			name:        "dependency cycle",
 			bindings:    strings.Replace(providers, "func Int(id string)", "func Int(id string, text string)", 1) + "func String(number int) string { return \"\" }\n",
-			diagnostics: []string{"provider dependency cycle", "example.Int", "example.String", "bindings_1.go:"},
+			diagnostics: []string{"provider dependency cycle", "route.providers.Int", "route.providers.String", "route.providers.go:"},
 		},
 		{
 			name:        "missing dependency",
 			bindings:    strings.Replace(providers, "func Int(id string)", "func Int(id string, database complex64)", 1),
-			diagnostics: []string{"dependency database", "no compatible getter", "complex64", "bindings_1.go:"},
+			diagnostics: []string{"dependency database", "no compatible getter", "complex64", "route.providers.go:"},
 		},
 		{
 			name:        "missing",
 			handlers:    "package example\ntype Other int\nfunc PostNews(newsID Other) {}\n",
-			diagnostics: []string{"no compatible getter", "PostNews", "newsID", "Other", "handlers_2.go:"},
+			diagnostics: []string{"no compatible getter", "PostNews", "newsID", "Other", "route.example.go:"},
 		},
 		{
 			name:        "error-returning ServeResult",
-			bindings:    strings.Replace(serveResult, ")) {}", ")) error { return nil }", 1) + strings.TrimPrefix(providers, "package example\n"),
+			bindings:    strings.Replace(serveResult, ")) {}", ")) error { return nil }", 1) + strings.TrimPrefix(providers, "package providers\n"),
 			diagnostics: []string{"ServeResult", "expected func(http.ResponseWriter, *http.Request, func() (any, error))"},
 		},
 		{
@@ -63,17 +64,17 @@ func ScopedByName(use func(string) error) error { return use("") }
 		{
 			name:        "non-final remainder placeholder",
 			bindings:    strings.Replace(providers, "Path: {argname}/{id}", "Path: {id...}/extra", 1),
-			diagnostics: []string{"{id...}", "must be the final segment", "bindings_1.go:"},
+			diagnostics: []string{"{id...}", "must be the final segment", "route.providers.go:"},
 		},
 		{
 			name:        "invalid remainder input",
 			bindings:    strings.Replace(providers, "Path: {argname}/{id}", "Path: {id...}", 1),
-			diagnostics: []string{"{id...}", "requires a []string parameter named id", "bindings_1.go:"},
+			diagnostics: []string{"{id...}", "requires a []string parameter named id", "route.providers.go:"},
 		},
 		{
 			name:        "path after remainder",
 			handlers:    "package example\nfunc PostNews(tail []string, newsID int) {}\n",
-			diagnostics: []string{"cannot add a path segment after the remaining path", "handlers_2.go:"},
+			diagnostics: []string{"cannot add a path segment after the remaining path", "route.example.go:"},
 		},
 		{
 			name:        "duplicate",
@@ -91,10 +92,9 @@ func ScopedByName(use func(string) error) error { return use("") }
 			}
 			var output bytes.Buffer
 			err := (routetest.Env{
-				Bindings: []string{bindings},
-				Handlers: []string{handlers},
+				Packages: map[string]string{"route.providers": bindings, "route.example": handlers},
 				OutputGo: &output,
-			}).Synthetic()
+			}).Synthetic(route.Handlers("route.example"), route.Bindings("route.providers"))
 			if err == nil {
 				t.Fatal("generation unexpectedly succeeded")
 			}

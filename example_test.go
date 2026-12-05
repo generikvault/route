@@ -9,17 +9,19 @@ import (
 
 func ExampleFixed() {
 	err := (routetest.Env{
-		Packages: map[string]string{"github.com/generikvault/route": `package route
+		Packages: map[string]string{
+			"github.com/generikvault/route": `package route
 type Fixed struct{}
 // Path: {argname}
-func ProvideFixed() Fixed`},
-		Handlers: []string{`
+func ProvideFixed() Fixed`,
+			"route.example": `
 import "github.com/generikvault/route"
 func GetStatus(probeAPI, v1 route.Fixed)
-`},
+`,
+		},
 		OutputGo:    os.Stdout,
 		GoFunctions: []string{"Handler"},
-	}).Synthetic(route.Bindings("github.com/generikvault/route"))
+	}).Synthetic(route.Handlers("route.example"), route.Bindings("github.com/generikvault/route"))
 	if err != nil {
 		panic(err)
 	}
@@ -35,15 +37,15 @@ func GetStatus(probeAPI, v1 route.Fixed)
 // provider can supply a body whose anonymous type is declared by the handler.
 func ExampleBindings_byName() {
 	err := (routetest.Env{
-		Bindings: []string{`
+		Packages: map[string]string{"route.example": `
 func String() string
 func TokenByName() string
 func BodyByName[T any]() T
+func Post(token string, label string, body struct{ Name string })
 `},
-		Handlers:    []string{`func Post(token string, label string, body struct{ Name string })`},
 		OutputGo:    os.Stdout,
 		GoFunctions: []string{"servePost"},
-	}).Synthetic()
+	}).Synthetic(route.Handlers("route.example"), route.Bindings("route.example"))
 	if err != nil {
 		panic(err)
 	}
@@ -65,16 +67,16 @@ func BodyByName[T any]() T
 // share the same resolved provider value within a request.
 func ExampleBindings_dependencies() {
 	err := (routetest.Env{
-		Bindings: []string{`
+		Packages: map[string]string{"route.example": `
 type DB struct{}
 type User struct{}
 func Database() *DB
 func CurrentUser(db *DB) User
+func Get(user User, db *DB, again User)
 `},
-		Handlers:    []string{`func Get(user User, db *DB, again User)`},
 		OutputGo:    os.Stdout,
 		GoFunctions: []string{"serveGet"},
-	}).Synthetic()
+	}).Synthetic(route.Handlers("route.example"), route.Bindings("route.example"))
 	if err != nil {
 		panic(err)
 	}
@@ -95,16 +97,16 @@ func CurrentUser(db *DB) User
 // the handler run. Implementations perform cleanup after their callback returns.
 func ExampleBindings_scopes() {
 	err := (routetest.Env{
-		Bindings: []string{`
+		Packages: map[string]string{"route.example": `
 type DB struct{}
 type Tx struct{}
 func Database(use func(*DB) error) error
 func Transaction(db *DB, use func(*Tx) error) error
+func Post(db *DB, tx *Tx) error
 `},
-		Handlers:    []string{`func Post(db *DB, tx *Tx) error`},
 		OutputGo:    os.Stdout,
 		GoFunctions: []string{"servePost"},
-	}).Synthetic()
+	}).Synthetic(route.Handlers("route.example"), route.Bindings("route.example"))
 	if err != nil {
 		panic(err)
 	}
@@ -126,17 +128,17 @@ func Transaction(db *DB, use func(*Tx) error) error
 // make the final path contribution and receives all remaining decoded segments.
 func ExampleBindings_paths() {
 	err := (routetest.Env{
-		Bindings: []string{`
+		Packages: map[string]string{"route.example": `
 type API struct{}
 // Path: api/v1
 func Version() API
 // Path: {argname}/{tail...}
 func FilesByName(tail []string) []string
+func Get(api API, files []string)
 `},
-		Handlers:    []string{`func Get(api API, files []string)`},
 		OutputGo:    os.Stdout,
 		GoFunctions: []string{"Handler", "serveGet"},
-	}).Synthetic()
+	}).Synthetic(route.Handlers("route.example"), route.Bindings("route.example"))
 	if err != nil {
 		panic(err)
 	}
@@ -163,15 +165,15 @@ func FilesByName(tail []string) []string
 // handles the returned error and serializes the value after provider cleanup.
 func ExampleBindings_results() {
 	err := (routetest.Env{
-		Bindings: []string{`
+		Packages: map[string]string{"route.example": `
 import "net/http"
 type News struct { Title string }
 func ServeResult(w http.ResponseWriter, r *http.Request, run func() (any, error))
+func GetNews() (News, error)
 `},
-		Handlers:    []string{`func GetNews() (News, error)`},
 		OutputGo:    os.Stdout,
 		GoFunctions: []string{"serveGetNews"},
-	}).Synthetic()
+	}).Synthetic(route.Handlers("route.example"), route.Bindings("route.example"))
 	if err != nil {
 		panic(err)
 	}
@@ -191,18 +193,16 @@ func ServeResult(w http.ResponseWriter, r *http.Request, run func() (any, error)
 // arguments come directly from the current request and need no providers.
 func ExampleHandlers() {
 	err := (routetest.Env{
-		Bindings: []string{`
-type Controller struct{}
-func NewController() *Controller
-`},
-		Handlers: []string{`
+		Packages: map[string]string{"route.example": `
 import "context"
 import "net/http"
+type Controller struct{}
+func NewController() *Controller
 func (controller *Controller) Get(ctx context.Context, request *http.Request)
 `},
 		OutputGo:    os.Stdout,
 		GoFunctions: []string{"serveGet"},
-	}).Synthetic()
+	}).Synthetic(route.Handlers("route.example"), route.Bindings("route.example"))
 	if err != nil {
 		panic(err)
 	}
@@ -221,10 +221,10 @@ func (controller *Controller) Get(ctx context.Context, request *http.Request)
 // Pointer fields are optional; slices collect repeated query values.
 func ExampleQueryByName() {
 	err := (routetest.Env{
-		Handlers:    []string{`func Get(filter struct { Limit *int; Labels []string })`},
+		Packages:    map[string]string{"route.example": `func Get(filter struct { Limit *int; Labels []string })`},
 		OutputGo:    os.Stdout,
 		GoFunctions: []string{"serveGet"},
-	}).Synthetic(route.QueryByName("filter"))
+	}).Synthetic(route.Handlers("route.example"), route.QueryByName("filter"))
 	if err != nil {
 		panic(err)
 	}

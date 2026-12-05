@@ -24,20 +24,20 @@ func TestEnvWithoutModuleOrGoCommand(t *testing.T) {
 import "context"
 type Value struct{}
 func Provide(context.Context) Value`,
-		},
-		Handlers: []string{`import "context"
+			"route.example": `import "context"
 import "net/http"
 import "example.com/providers"
 func Get(ctx context.Context, request *http.Request, value providers.Value) {
  var shared context.Context = request.Context()
  _ = shared
-}`},
+}`,
+		},
 		OutputGo: &output, GoFunctions: []string{"serveGet"},
 	}
 	var previous string
 	for range 2 {
 		output.Reset()
-		if err := env.Synthetic(route.Bindings("example.com/providers")); err != nil {
+		if err := env.Synthetic(route.Handlers("route.example"), route.Bindings("example.com/providers")); err != nil {
 			t.Fatal(err)
 		}
 		if !strings.Contains(output.String(), "providers.Provide(r.Context())") || !strings.Contains(output.String(), "example.Get(r.Context(), r, value)") {
@@ -66,11 +66,11 @@ func TestEnvRejectsInvalidInputs(t *testing.T) {
 	}{
 		{"module-relative source", routetest.Env{}, []route.Option{route.Handlers("./real")}, "in-memory project"},
 		{"unavailable package", routetest.Env{}, []route.Option{route.Bindings("example.com/real")}, "not available in the environment"},
-		{"missing import", routetest.Env{Handlers: []string{`import "fmt"; func Get() { fmt.Println() }`}}, nil, "not registered or loaded"},
-		{"body type error", routetest.Env{Handlers: []string{`func Get() { missing() }`}}, nil, "undefined: missing"},
-		{"context methods", routetest.Env{Handlers: []string{`import "context"; func Get() { var ctx context.Context = struct{}{}; _ = ctx }`}}, nil, "does not implement context.Context"},
-		{"missing routing type", routetest.Env{Packages: map[string]string{"net/http": "package http"}, Handlers: []string{"func Get()"}}, nil, "net/http.Request is required"},
-		{"duplicate snippet package", routetest.Env{Packages: map[string]string{"route.example": "package example"}, Handlers: []string{"func Get()"}}, nil, "already provided"},
+		{"missing import", routetest.Env{Packages: map[string]string{"route.example": `import "fmt"; func Get() { fmt.Println() }`}}, nil, "not registered or loaded"},
+		{"body type error", routetest.Env{Packages: map[string]string{"route.example": `func Get() { missing() }`}}, nil, "undefined: missing"},
+		{"context methods", routetest.Env{Packages: map[string]string{"route.example": `import "context"; func Get() { var ctx context.Context = struct{}{}; _ = ctx }`}}, nil, "does not implement context.Context"},
+		{"missing routing type", routetest.Env{Packages: map[string]string{"net/http": "package http", "route.example": "func Get()"}}, nil, "net/http.Request is required"},
+		{"unselected package", routetest.Env{Packages: map[string]string{"route.example": "func Get()"}}, nil, "no exported HTTP-prefixed handlers"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
@@ -86,10 +86,10 @@ func TestEnvRejectsInvalidInputs(t *testing.T) {
 }
 
 func BenchmarkSynthetic(b *testing.B) {
-	env := routetest.Env{Handlers: []string{"func Get()"}, OutputGo: io.Discard, GoFunctions: []string{"Handler"}}
+	env := routetest.Env{Packages: map[string]string{"route.example": "func Get()"}, OutputGo: io.Discard, GoFunctions: []string{"Handler"}}
 	b.ReportAllocs()
 	for b.Loop() {
-		if err := env.Synthetic(); err != nil {
+		if err := env.Synthetic(route.Handlers("route.example")); err != nil {
 			b.Fatal(err)
 		}
 	}

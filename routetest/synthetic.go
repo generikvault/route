@@ -2,8 +2,6 @@ package routetest
 
 import (
 	"fmt"
-	"go/ast"
-	"go/token"
 	"maps"
 
 	"github.com/generikvault/route"
@@ -14,7 +12,8 @@ import (
 
 // Synthetic runs analysis and emission without accessing disk packages or invoking Go.
 // Ordinary route, require and OpenAPI options select and configure the supplied
-// packages. It checks input types but does not compile or execute generated code.
+// packages. Use concrete import paths for package selection. Synthetic checks
+// input types but does not compile or execute generated code.
 func (env Env) Synthetic(options ...route.Option) error {
 	cfg := routing.NewConfig()
 	for _, option := range options {
@@ -40,25 +39,13 @@ func (env Env) synthetic(cfg generator.Config) error {
 	packages := make(map[string]string, len(syntheticPackages)+len(env.Packages))
 	maps.Copy(packages, syntheticPackages)
 	maps.Copy(packages, env.Packages)
-	sources := make(map[string]project.PackageSource, len(packages)+1)
+	sources := make(map[string]project.PackageSource, len(packages))
 	for path, content := range packages {
-		fset := token.NewFileSet()
-		file, err := parseDeclaration(fset, path+".go", content)
+		source, err := parsePackageSource(path, content)
 		if err != nil {
 			return err
 		}
-		sources[path] = project.PackageSource{FileSet: fset, Files: []*ast.File{file}}
-	}
-	if len(env.Bindings)+len(env.Handlers) != 0 {
-		if _, exists := sources["route.example"]; exists {
-			return fmt.Errorf("package %q already provided by Env.Packages", "route.example")
-		}
-		source, declarations, err := env.declarations()
-		if err != nil {
-			return err
-		}
-		sources["route.example"] = source
-		cfg.Sources = append(cfg.Sources, declarations)
+		sources[path] = source
 	}
 	p, err := project.New(project.Destination{ImportPath: "route.test/generated", PackageName: "generated", ModuleName: "route.test/generated"})
 	if err != nil {
