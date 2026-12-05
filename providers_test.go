@@ -1,117 +1,73 @@
-package route
+package route_test
 
 import (
-	"fmt"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/generikvault/route"
+	"github.com/generikvault/route/internal/generator"
+	"github.com/generikvault/route/internal/project"
+	"github.com/generikvault/route/internal/routing"
 )
 
 func TestGenerateProviderImports(t *testing.T) {
-	dir := t.TempDir()
-	module, err := os.Getwd()
+	t.Chdir("internal/fixture/app/api")
+	dir, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, content := range map[string]string{
-		"go.mod":                 fmt.Sprintf("module example.com/defaults\n\ngo 1.27\n\nrequire %s v0.0.0\nreplace %s => %q\nrequire example.com/bindings v0.0.0\nreplace example.com/bindings => ./bindings-module\n", routePackage, routePackage, filepath.ToSlash(module)),
-		"bindings-module/go.mod": "module example.com/bindings\n\ngo 1.27\n",
-		"bindings-module/providers.go": `package bindings
-type Resource struct { ID string }
-// Path: external/{value}
-func ProvideResource(value string) Resource { return Resource{ID: value} }
-`,
-		"bindings-module/extra/providers.go": `package extra
-type Check struct{}
-// Path: check
-func ProvideCheck() Check { return Check{} }
-`,
-		"out/entry.go": "package generated\n//go:generate go run ../cmd\nvar _ = Handler\n",
-		"cmd/main.go": `package main
-import (
-	"log"
-	"github.com/generikvault/route"
-)
-func main() {
-	if err := route.Generate(
-		route.Bindings("github.com/generikvault/route", "example.com/bindings", "example.com/bindings/extra"),
-		route.Handlers("./endpoint", "example.com/defaults/endpoint"),
-	); err != nil { log.Fatal(err) }
-}
-`,
-		"endpoint/endpoint.go": `package endpoint
-import (
-	"fmt"
-	"example.com/bindings"
-	"example.com/bindings/extra"
-	"github.com/generikvault/route"
-)
-func GetStatus(status route.Fixed, id string, count int, enabled bool, ratio float64) error {
-	if id != "a/b" || count != 12 || !enabled || ratio != 1.5 {
-		return fmt.Errorf("unexpected values: %q, %d, %t, %g", id, count, enabled, ratio)
-	}
-	return nil
-}
-func GetExternal(resource, again bindings.Resource, check extra.Check) error {
-	if resource.ID != "42" || again != resource { return fmt.Errorf("unexpected resource: %+v, %+v", resource, again) }
-	return nil
-}
-`,
-		"out/out_test.go": `package generated
-import (
-	"net/http/httptest"
-	"strings"
-	"testing"
-)
-func TestDefaults(t *testing.T) {
-	handler := Handler()
-	for _, tt := range []struct { path string; status int; errorText string }{
-		{"/external/42/check", 200, ""},
-		{"/status/id/a%2Fb/count/12/enabled/true/ratio/1.5", 200, ""},
-		{"/status/id/a%2Fb/count/invalid/enabled/true/ratio/1.5", 500, "Atoi"},
-		{"/status/id/a%2Fb/count/12/enabled/invalid/ratio/1.5", 500, "ParseBool"},
-		{"/status/id/a%2Fb/count/12/enabled/true/ratio/invalid", 500, "ParseFloat"},
-	} {
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, httptest.NewRequest("GET", tt.path, nil))
-		if w.Code != tt.status || !strings.Contains(w.Body.String(), tt.errorText) {
-			t.Fatalf("%s: status %d, body %q", tt.path, w.Code, w.Body)
+	const fixture = "github.com/generikvault/route/internal/fixture/defaults"
+	for _, basics := range []bool{false, true} {
+		name := "without basic providers"
+		if basics {
+			name = "with basic providers"
 		}
-	}
-}
-`,
-	} {
-		path := filepath.Join(dir, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, args := range [][]string{{"generate", "./out"}, {"test", "./..."}} {
-		cmd := exec.Command("go", args...)
-		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=mod", "GOPROXY=off")
-		if output, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("go %v: %v\n%s", args, err, output)
-		}
-	}
-	commandPath := filepath.Join(dir, "cmd", "main.go")
-	command, err := os.ReadFile(commandPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	withoutBasics := strings.Replace(string(command), `"github.com/generikvault/route", `, "", 1)
-	if err := os.WriteFile(commandPath, []byte(withoutBasics), 0644); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command("go", "generate", "./out")
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=mod", "GOPROXY=off")
-	if output, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(output), "no compatible getter for status") {
-		t.Fatalf("generation without explicit basic providers: %v\n%s", err, output)
+		t.Run(name, func(t *testing.T) {
+			cfg := routing.NewConfig()
+			cfg.Directory = dir
+			options := []route.Option{
+				route.Bindings(fixture),
+				route.Handlers(fixture, "./internal/fixture/defaults"),
+			}
+			if basics {
+				options = append(options, route.Bindings("github.com/generikvault/route"))
+			}
+			for _, option := range options {
+				if err := option(&cfg); err != nil {
+					t.Fatal(err)
+				}
+			}
+			inputs, err := generator.Prepare(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, err := project.Load(dir, inputs.Options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			artifacts, err := generator.Build(p, cfg)
+			var output string
+			if len(artifacts) != 0 {
+				output = string(artifacts[0].Content)
+			}
+			if !basics {
+				if err == nil || !strings.Contains(err.Error(), "no compatible getter for status") || output != "" {
+					t.Fatalf("expected missing basic provider without output, got %v, %s", err, output)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{"defaults.ProvideResource(", "defaults.ProvideCheck()", "route.String(", "route.Int(", "route.Bool(", "route.Float64("} {
+				if !strings.Contains(output, want) {
+					t.Errorf("missing %q:\n%s", want, output)
+				}
+			}
+			if strings.Count(output, "func serveGetStatus(") != 1 || strings.Count(output, "defaults.ProvideResource(") != 1 {
+				t.Fatalf("overlapping sources or shared providers were not deduplicated:\n%s", output)
+			}
+		})
 	}
 }

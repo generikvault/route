@@ -3,11 +3,13 @@ package project
 
 import (
 	"fmt"
+	"go/token"
 	"go/types"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"golang.org/x/mod/module"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -18,33 +20,59 @@ type Project struct {
 	destination  destination
 	packages     map[string]*types.Package
 	declarations map[string][]Function
-	synthetic    bool
 }
 
 type destination struct {
 	name, importPath, moduleName string
-	goFiles                      []string
+	names                        []string
+}
+
+// Destination supplies all metadata needed for generation without disk discovery.
+type Destination struct {
+	PackageName   string
+	ImportPath    string
+	ModuleName    string
+	ReservedNames []string
 }
 
 // LoadOptions supplies concrete source import paths or absolute directories, imports and
 // any generated Go file to mask while loading the project.
 type LoadOptions struct {
-	Synthetic       *SyntheticOptions
 	Packages        []string
 	Imports         []string
 	GeneratedGoFile string
 	Generator       string
 }
 
-// Load loads concrete source packages and additional imports in one type universe.
-func Load(dir string, opts LoadOptions) (*Project, error) {
-	if opts.Synthetic != nil {
-		return loadSynthetic(opts)
+// New creates an in-memory project without loading packages or discovering files.
+func New(dst Destination) (*Project, error) {
+	if !token.IsIdentifier(dst.PackageName) || token.IsKeyword(dst.PackageName) || dst.PackageName == "_" {
+		return nil, fmt.Errorf("invalid destination package name %q", dst.PackageName)
 	}
+	if err := module.CheckImportPath(dst.ImportPath); err != nil {
+		return nil, err
+	}
+	moduleName := dst.ModuleName
+	if moduleName == "" {
+		moduleName = dst.PackageName
+	}
+	return &Project{
+		destination: destination{name: dst.PackageName, importPath: dst.ImportPath, moduleName: moduleName, names: dst.ReservedNames},
+		packages:    make(map[string]*types.Package), declarations: make(map[string][]Function),
+	}, nil
+}
+
+// Load discovers the destination and loads disk packages in one type universe.
+func Load(dir string, opts LoadOptions) (*Project, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, err
 	}
+	root, err := ModuleRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	p := &Project{dir: dir, root: root, goFile: opts.GeneratedGoFile}
 	var overlay map[string][]byte
 	if opts.GeneratedGoFile != "" {
 		overlay, err = goOverlay(filepath.Join(dir, opts.GeneratedGoFile), opts.Generator)
@@ -52,11 +80,6 @@ func Load(dir string, opts LoadOptions) (*Project, error) {
 			return nil, err
 		}
 	}
-	root, err := ModuleRoot(dir)
-	if err != nil {
-		return nil, err
-	}
-	p := &Project{dir: dir, root: root, goFile: opts.GeneratedGoFile}
 	p.destination, err = p.loadDestination(overlay)
 	if err != nil {
 		return nil, err
@@ -86,7 +109,7 @@ func (p *Project) loadSources(paths, imports []string, overlay map[string][]byte
 	// (including the standard library) for every generation.
 	mode := packages.LoadSyntax
 	if len(paths) == 0 {
-		// In-memory sources only need imported types, not dependency syntax.
+		// Import requirements only need types, not dependency syntax.
 		mode = packages.LoadTypes
 	}
 	pkgs, err := p.loadPackages(overlay, mode, loadPaths...)
@@ -100,7 +123,11 @@ func (p *Project) loadSources(paths, imports []string, overlay map[string][]byte
 		}
 		// Declarations in the destination itself are referenced locally. Only
 		// other source packages can introduce an import cycle back to the output.
-		if pkg.PkgPath != p.destination.importPath && !slices.Contains(imports, pkg.PkgPath) && dependsOn(pkg, p.destination.importPath) {
+		selected := slices.Contains(paths, pkg.PkgPath)
+		if len(pkg.GoFiles) != 0 {
+			selected = selected || slices.Contains(paths, filepath.Dir(pkg.GoFiles[0]))
+		}
+		if pkg.PkgPath != p.destination.importPath && selected && dependsOn(pkg, p.destination.importPath) {
 			return fmt.Errorf("%s depends on output package %s, creating an import cycle", pkg.PkgPath, p.destination.importPath)
 		}
 		relevant = append(relevant, pkg)

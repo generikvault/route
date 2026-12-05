@@ -3,6 +3,7 @@ package routetest_test
 import (
 	"bytes"
 	"io"
+	"os"
 	"strings"
 	"testing"
 
@@ -10,53 +11,73 @@ import (
 	"github.com/generikvault/route/routetest"
 )
 
-func TestSyntheticWithoutModuleOrGoCommand(t *testing.T) {
+func TestEnvWithoutModuleOrGoCommand(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("PATH", t.TempDir())
+	if err := os.WriteFile("route_generated.go", []byte("keep me"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	var output bytes.Buffer
-	options := []route.Option{
-		routetest.Synthetic(),
-		routetest.Handlers(`import "context"
+	env := routetest.Env{
+		Packages: map[string]string{
+			"example.com/providers": `package providers
+import "context"
+type Value struct{}
+func Provide(context.Context) Value`,
+		},
+		Handlers: []string{`import "context"
 import "net/http"
-func Get(ctx context.Context, request *http.Request) {
+import "example.com/providers"
+func Get(ctx context.Context, request *http.Request, value providers.Value) {
  var shared context.Context = request.Context()
  _ = shared
-}`),
-		routetest.OutputGo(&output, "serveGet"),
+}`},
+		OutputGo: &output, GoFunctions: []string{"serveGet"},
 	}
-	var first string
+	var previous string
 	for range 2 {
 		output.Reset()
-		if err := route.Generate(options...); err != nil {
+		if err := env.Synthetic(route.Bindings("example.com/providers")); err != nil {
 			t.Fatal(err)
 		}
-		if first != "" && first != output.String() {
-			t.Fatal("reusing synthetic options changed output")
+		if !strings.Contains(output.String(), "providers.Provide(r.Context())") || !strings.Contains(output.String(), "example.Get(r.Context(), r, value)") {
+			t.Fatalf("missing bindings:\n%s", output.String())
 		}
-		first = output.String()
+		if previous != "" && previous != output.String() {
+			t.Fatal("reusing the environment changed generation")
+		}
+		previous = output.String()
 	}
-	if !strings.Contains(first, "example.Get(r.Context(), r)") {
-		t.Fatalf("missing context/request binding:\n%s", first)
+	if data, err := os.ReadFile("route_generated.go"); err != nil || string(data) != "keep me" {
+		t.Fatalf("changed existing file: %q, %v", data, err)
+	}
+	entries, err := os.ReadDir(".")
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("unexpected filesystem output: %v, %v", entries, err)
 	}
 }
 
-func TestSyntheticRejectsInvalidInputs(t *testing.T) {
+func TestEnvRejectsInvalidInputs(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
+		env     routetest.Env
 		options []route.Option
 		want    string
 	}{
-		{"real source before mode", []route.Option{route.Handlers("./real"), routetest.Synthetic()}, "cannot use real package source"},
-		{"real source after mode", []route.Option{routetest.Synthetic(), route.Bindings("example.com/real")}, "cannot use real package source"},
-		{"missing import", []route.Option{routetest.Synthetic(), routetest.Handlers(`import "fmt"; func Get() { fmt.Println() }`)}, `synthetic package "fmt" has no definition`},
-		{"body type error", []route.Option{routetest.Synthetic(), routetest.Handlers(`func Get() { missing() }`)}, "undefined: missing"},
-		{"context methods", []route.Option{routetest.Synthetic(), routetest.Handlers(`import "context"; func Get() { var ctx context.Context = struct{}{}; _ = ctx }`)}, "does not implement context.Context"},
+		{"module-relative source", routetest.Env{}, []route.Option{route.Handlers("./real")}, "in-memory project"},
+		{"unavailable package", routetest.Env{}, []route.Option{route.Bindings("example.com/real")}, "not available in the environment"},
+		{"missing import", routetest.Env{Handlers: []string{`import "fmt"; func Get() { fmt.Println() }`}}, nil, "not registered or loaded"},
+		{"body type error", routetest.Env{Handlers: []string{`func Get() { missing() }`}}, nil, "undefined: missing"},
+		{"context methods", routetest.Env{Handlers: []string{`import "context"; func Get() { var ctx context.Context = struct{}{}; _ = ctx }`}}, nil, "does not implement context.Context"},
+		{"missing routing type", routetest.Env{Packages: map[string]string{"net/http": "package http"}, Handlers: []string{"func Get()"}}, nil, "net/http.Request is required"},
+		{"duplicate snippet package", routetest.Env{Packages: map[string]string{"route.example": "package example"}, Handlers: []string{"func Get()"}}, nil, "already provided"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
 			t.Setenv("PATH", t.TempDir())
 			var output bytes.Buffer
-			err := route.Generate(append(tt.options, routetest.OutputGo(&output))...)
+			tt.env.OutputGo = &output
+			err := tt.env.Synthetic(tt.options...)
 			if err == nil || !strings.Contains(err.Error(), tt.want) || output.Len() != 0 {
 				t.Fatalf("want %q without output, got %v, %q", tt.want, err, output.String())
 			}
@@ -64,23 +85,12 @@ func TestSyntheticRejectsInvalidInputs(t *testing.T) {
 	}
 }
 
-func BenchmarkGeneration(b *testing.B) {
-	for _, synthetic := range []bool{false, true} {
-		name := "real_imports"
-		if synthetic {
-			name = "synthetic"
+func BenchmarkSynthetic(b *testing.B) {
+	env := routetest.Env{Handlers: []string{"func Get()"}, OutputGo: io.Discard, GoFunctions: []string{"Handler"}}
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := env.Synthetic(); err != nil {
+			b.Fatal(err)
 		}
-		b.Run(name, func(b *testing.B) {
-			options := []route.Option{routetest.Handlers(`func Get()`), routetest.OutputGo(io.Discard, "Handler")}
-			if synthetic {
-				options = append([]route.Option{routetest.Synthetic()}, options...)
-			}
-			b.ReportAllocs()
-			for b.Loop() {
-				if err := route.Generate(options...); err != nil {
-					b.Fatal(err)
-				}
-			}
-		})
 	}
 }

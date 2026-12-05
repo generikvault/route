@@ -37,7 +37,7 @@ func planBindings(declarations []project.Function, source routingTypes) (binding
 		types.NewVar(0, nil, "", errorType),
 	), false)
 	for _, decl := range declarations {
-		if !project.Exported(decl) || !project.WithoutReceiver(decl) {
+		if !decl.Func.Exported() || decl.Func.Signature().Recv() != nil {
 			continue
 		}
 		switch decl.Func.Name() {

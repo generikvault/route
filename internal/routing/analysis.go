@@ -8,8 +8,9 @@ import (
 
 func (plan routingPlan) analysis() generator.Analysis {
 	result := generator.Analysis{
+		Plan:        plan,
 		Routes:      make([]generator.Route, 0, len(plan.handlers)),
-		ServeResult: plan.serveSource,
+		ServeResult: plan.serveResult,
 	}
 	for _, handler := range plan.handlers {
 		queryCount := 0
@@ -20,11 +21,8 @@ func (plan routingPlan) analysis() generator.Analysis {
 			Function: handler.Function, Method: handler.method,
 			Path: slices.Clone(handler.path), Remainder: handler.remainder,
 			Result:     handler.result,
-			PathParams: make([]generator.PathParameter, 0, len(handler.pathParams)),
+			PathParams: slices.Clone(handler.pathParams),
 			Query:      make([]generator.QueryParameter, 0, queryCount),
-		}
-		for _, param := range handler.pathParams {
-			route.PathParams = append(route.PathParams, generator.PathParameter{Name: param.name, Type: param.typ})
 		}
 		for _, argument := range handler.arguments {
 			for _, field := range argument.query.fields {

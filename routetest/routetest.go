@@ -1,18 +1,22 @@
-// Package routetest supplies options for executable examples of route.Generate.
-// Its in-memory declarations participate in the normal provider resolution,
-// requirements and code generation alongside packages selected by route options.
+// Package routetest supplies in-memory environments for generation tests.
 package routetest
 
-import "github.com/generikvault/route"
+import "io"
 
-// Bindings adds Go provider declarations. Handlers and Bindings declarations
-// share an in-memory package named example. The package clause may be omitted;
-// imports and type declarations are supported. Function bodies may be omitted.
-// Use OutputGo or OutputOpenAPI to redirect generation; declarations are never
-// written to disk.
-func Bindings(source string) route.Option { return declarations(source, "bindings") }
-
-// Handlers adds Go handler declarations, using the same rules as Bindings.
-// Multiple calls append declarations, and ordinary route.Handlers and
-// route.Bindings options remain available to select real packages.
-func Handlers(source string) route.Option { return declarations(source, "handlers") }
+// Env defines the packages, declarations and outputs of a synthetic generation.
+// Each run owns its parsed syntax and types; an Env can be reused.
+type Env struct {
+	// Packages maps import paths to Go source. These extend or replace the minimal
+	// context, net/http and time declarations supplied by default.
+	Packages map[string]string
+	// Bindings and Handlers are declaration snippets in a shared package named
+	// example. Package clauses are optional; imports and generic signatures work.
+	Bindings []string
+	Handlers []string
+	// OutputGo receives generated Go, optionally restricted to GoFunctions.
+	OutputGo    io.Writer
+	GoFunctions []string
+	// OutputOpenAPI receives the specification when OpenAPI generation is enabled.
+	// Both outputs may be configured. Generation errors leave them untouched.
+	OutputOpenAPI io.Writer
+}

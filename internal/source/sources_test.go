@@ -11,56 +11,37 @@ import (
 	"github.com/generikvault/route/internal/project"
 )
 
-func TestPackageSourcesCanBeReused(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("GOWORK", "off")
-	for name, content := range map[string]string{
-		"go.mod":             "module example.com/sources\n\ngo 1.27\n",
-		"entry.go":           "package output\n",
-		"providers/value.go": "package providers\ntype Value struct{}\nfunc Provide() Value { return Value{} }\n",
-		"handlers/get.go": `package handlers
-import "example.com/sources/providers"
-func Get(value providers.Value) {}
-`,
-	} {
-		path := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Chdir(dir)
-	var previous *types.Func
+func TestPackageSourcesShareTypes(t *testing.T) {
 	cfg := generator.Config{
+		Directory: "../fixture/app/api",
 		Sources: []generator.Source{
-			&Bindings{Pattern: "./providers/**"},
-			&Handlers{Pattern: "example.com/sources/handlers"},
+			&Bindings{Pattern: "./internal/fixture/app/providers"},
+			&Handlers{Pattern: "github.com/generikvault/route/internal/fixture/app/handlers"},
 		},
 		Analyzer: analyzerFunc(func(p *project.Project, sources generator.Sources) (generator.Analysis, error) {
-			if len(sources.Bindings) != 1 || len(sources.Handlers) != 1 {
-				t.Fatalf("resolved bindings = %d, handlers = %d; want one each", len(sources.Bindings), len(sources.Handlers))
+			var binding, handler *types.Func
+			for _, fn := range sources.Bindings {
+				if fn.Func.Name() == "IntID" {
+					binding = fn.Func
+				}
 			}
-			binding, handler := sources.Bindings[0].Func, sources.Handlers[0].Func
-			if binding.Name() != "Provide" || handler.Name() != "Get" {
-				t.Fatalf("source roles were mixed: %s, %s", binding, handler)
+			for _, fn := range sources.Handlers {
+				if fn.Func.Name() == "PostMonitor" {
+					handler = fn.Func
+				}
+			}
+			if binding == nil || handler == nil {
+				t.Fatal("expected provider and handler in their respective source roles")
 			}
 			result := binding.Signature().Results().At(0).Type()
-			if !types.Identical(result, handler.Signature().Params().At(0).Type()) || binding.Pkg() != p.Package("example.com/sources/providers") {
+			if !types.Identical(result, handler.Signature().Params().At(0).Type()) || !types.Identical(result, p.Package("github.com/generikvault/route/internal/fixture/app/model").Scope().Lookup("ID").Type()) {
 				t.Fatal("sources do not share the loaded type universe")
 			}
-			if binding == previous {
-				t.Fatal("a previous generation's declarations were retained")
-			}
-			previous = binding
 			return generator.Analysis{}, nil
 		}),
 	}
-	for range 2 {
-		if err := generator.Generate(cfg); err != nil {
-			t.Fatal(err)
-		}
+	if err := generator.Generate(cfg); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -127,26 +108,4 @@ type analyzerFunc func(*project.Project, generator.Sources) (generator.Analysis,
 
 func (analyze analyzerFunc) Analyze(p *project.Project, sources generator.Sources) (generator.Analysis, error) {
 	return analyze(p, sources)
-}
-
-func TestPrepareConcretePaths(t *testing.T) {
-	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/prepare\n\ngo 1.27\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	// Neither path exists. Preparation should register concrete requests without
-	// traversing directories or asking Go to resolve packages.
-	for _, tt := range []struct{ pattern, want string }{
-		{"./not-loaded", filepath.Join(root, "not-loaded")},
-		{"example.com/not-loaded", "example.com/not-loaded"},
-	} {
-		var opts project.LoadOptions
-		input := &Handlers{Pattern: tt.pattern}
-		if err := input.Prepare(filepath.Join(root, "output"), &opts); err != nil {
-			t.Fatal(err)
-		}
-		if len(opts.Packages) != 1 || opts.Packages[0] != tt.want {
-			t.Fatalf("load requests = %v, want %q", opts.Packages, tt.want)
-		}
-	}
 }

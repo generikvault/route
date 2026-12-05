@@ -8,17 +8,13 @@ import (
 	"unicode"
 
 	"github.com/ettle/strcase"
+	"github.com/generikvault/route/internal/generator"
 )
 
 type providerSegment struct {
 	literal   string
 	input     int
 	remainder bool
-}
-
-type pathParameter struct {
-	name string
-	typ  types.Type
 }
 
 func providerPath(doc string, params *types.Tuple) ([]providerSegment, error) {
@@ -106,12 +102,12 @@ func (handler *handlerPlan) addProviderPath(arg *argumentPlan) error {
 		}
 		arg.variables[segment.input] = len(handler.pathParams)
 		input := getter.Func.Signature().Params().At(segment.input)
-		parameter := pathParameter{name: argumentName + "-" + strcase.ToKebab(input.Name()), typ: stringType}
+		parameter := generator.PathParameter{Name: argumentName + "-" + strcase.ToKebab(input.Name()), Type: stringType}
 		handler.pathParams = append(handler.pathParams, parameter)
 		handler.path = append(handler.path, "")
 	}
 	if len(arg.variables) == 1 && handler.remainder == "" {
-		handler.pathParams[len(handler.pathParams)-1].typ = arg.typ
+		handler.pathParams[len(handler.pathParams)-1].Type = arg.typ
 	}
 	return nil
 }

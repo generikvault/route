@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/generikvault/route"
-	"github.com/generikvault/route/internal/generator"
 	"github.com/generikvault/route/require"
 	"github.com/generikvault/route/routetest"
 )
@@ -24,7 +23,7 @@ func TestInvalidRequirements(t *testing.T) {
 		require.ProviderPrefix(require.ExactlyOne(require.Named("not a name"))),
 		require.ProviderPrefix(require.ExactlyOne(require.NamedType[int](""))),
 	} {
-		if err := route.Generate(option); err == nil || !strings.Contains(err.Error(), "require.ProviderPrefix") {
+		if err := (routetest.Env{}).Synthetic(option); err == nil || !strings.Contains(err.Error(), "require.ProviderPrefix") {
 			t.Errorf("expected invalid requirement before loading packages, got %v", err)
 		}
 	}
@@ -40,14 +39,6 @@ type V2 struct{}
 func TestGenerateProviderPrefix(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("PATH", t.TempDir())
-	syntheticTypes := func(cfg *generator.Config) error {
-		cfg.LoadOptions.Synthetic.Packages["github.com/generikvault/route/require_test"] = `package require_test
-type User struct{}
-type PublicAccess struct{}
-type V2 struct{}
-`
-		return nil
-	}
 	const bindings = `import bindings "github.com/generikvault/route/require_test"
 type Resource struct{}
 func Authenticated(use func(bindings.User) error) error { return use(bindings.User{}) }
@@ -143,10 +134,6 @@ func (receiver Controller) Get(query struct{ Limit int }) {}`,
 			var output bytes.Buffer
 			output.WriteString(previous)
 			options := []route.Option{
-				routetest.Synthetic(),
-				syntheticTypes,
-				routetest.Bindings(bindings),
-				routetest.Handlers(handlerImports + tt.handlers),
 				route.QueryByName("query"),
 				require.ProviderPrefix(
 					require.ExactlyOne(require.Type[User](), require.Type[PublicAccess]()),
@@ -156,8 +143,11 @@ func (receiver Controller) Get(query struct{ Limit int }) {}`,
 			if tt.extra != nil {
 				options = append(options, tt.extra)
 			}
-			options = append(options, routetest.OutputGo(&output))
-			err := route.Generate(options...)
+			env := routetest.Env{
+				Packages: map[string]string{"github.com/generikvault/route/require_test": "package require_test; type User struct{}; type PublicAccess struct{}; type V2 struct{}"},
+				Bindings: []string{bindings}, Handlers: []string{handlerImports + tt.handlers}, OutputGo: &output,
+			}
+			err := env.Synthetic(options...)
 			if tt.wantError != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantError) || !strings.Contains(err.Error(), ".Get at handlers_2.go:") {
 					t.Fatalf("generation error %v; want %q and handler location", err, tt.wantError)

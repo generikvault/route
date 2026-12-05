@@ -22,7 +22,6 @@ const (
 type Compiler struct {
 	queryNames       map[string]bool
 	providerPrefixes [][]ProviderRequirement
-	plan             *routingPlan
 }
 
 // NewConfig installs the routing compiler and its Go emitter.
@@ -71,10 +70,9 @@ func ProviderPrefix(cfg *generator.Config, prefix []ProviderRequirement) error {
 }
 
 func (compiler *Compiler) Analyze(p *project.Project, selected generator.Sources) (generator.Analysis, error) {
-	compiler.plan = nil
 	for _, declarations := range []*[]project.Function{&selected.Bindings, &selected.Handlers} {
 		seen := make(map[*types.Func]bool, len(*declarations))
-		*declarations = slices.DeleteFunc(*declarations, func(decl project.Function) bool {
+		*declarations = slices.DeleteFunc(slices.Clone(*declarations), func(decl project.Function) bool {
 			if seen[decl.Func] {
 				return true
 			}
@@ -91,6 +89,5 @@ func (compiler *Compiler) Analyze(p *project.Project, selected generator.Sources
 	if err != nil {
 		return generator.Analysis{}, err
 	}
-	compiler.plan = &plan
 	return plan.analysis(), nil
 }

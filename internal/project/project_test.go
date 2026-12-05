@@ -5,7 +5,6 @@ import (
 	"go/token"
 	"go/types"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -66,10 +65,7 @@ func main() { _ = alias.Add(1, 2) }
 	if add == nil || add.Name() != "Add" || add.Pkg().Path() != "example.com/ordinary/source" {
 		t.Fatalf("wrong source symbol %v", add)
 	}
-	file, err := p.NewGoFile()
-	if err != nil {
-		t.Fatal(err)
-	}
+	file := p.NewGoFile()
 	file.AST.Decls = append(file.AST.Decls, &ast.FuncDecl{
 		Name: ast.NewIdent("Sum"),
 		Type: &ast.FuncType{Params: &ast.FieldList{}, Results: &ast.FieldList{
@@ -90,30 +86,15 @@ func main() { _ = alias.Add(1, 2) }
 	if err := p.WriteGoFile(content); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("go", "test", "./...")
-	cmd.Dir = p.root
-	if log, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("compile generated function: %v\n%s", err, log)
-	}
 }
 
-func TestLoadDependencyTypes(t *testing.T) {
+func TestDeclarationRequestCannotHideOutputDependency(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("GOWORK", "off")
 	for name, content := range map[string]string{
-		"go.mod":          "module example.com/dependencies\n\ngo 1.23\n",
-		"output/entry.go": "package output\n",
-		"source/source.go": `package source
-import "example.com/dependencies/dependency"
-// Provide supplies a value from a transitive dependency.
-func Provide() dependency.Value { return dependency.Value{} }
-`,
-		"dependency/value.go": `package dependency
-import "example.com/dependencies/shared"
-type Value = shared.Value
-`,
-		"shared/value.go":        "package shared\ntype Value struct{}\n",
-		"source/nested/extra.go": "package nested\nfunc Extra() {}\n",
+		"go.mod":           "module example.com/cycle\n\ngo 1.27\n",
+		"output/entry.go":  "package output\ntype Value struct{}\n",
+		"source/source.go": "package source\nimport \"example.com/cycle/output\"\nfunc Provide() output.Value { return output.Value{} }\n",
 	} {
 		path := filepath.Join(root, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
@@ -123,46 +104,64 @@ type Value = shared.Value
 			t.Fatal(err)
 		}
 	}
-	p, err := Load(filepath.Join(root, "output"), LoadOptions{Packages: []string{
-		"example.com/dependencies/source", "example.com/dependencies/source/nested", filepath.Join(root, "source"),
+	// An earlier types-only requirement must not weaken a declaration request.
+	_, err := Load(filepath.Join(root, "output"), LoadOptions{
+		Imports:  []string{"example.com/cycle/source"},
+		Packages: []string{"example.com/cycle/source"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "import cycle") {
+		t.Fatalf("expected output dependency error for upgraded request, got %v", err)
+	}
+}
+
+func TestLoadDependencyTypes(t *testing.T) {
+	const fixture = "github.com/generikvault/route/internal/fixture/app/"
+	dir, err := filepath.Abs("../fixture/app/providers")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Load("../fixture/app/api", LoadOptions{Packages: []string{
+		fixture + "providers", fixture + "handlers/receiver", dir,
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	shared := p.Package("example.com/dependencies/shared")
-	if shared == nil {
+	model := p.Package(fixture + "model")
+	if model == nil || p.Package(fixture+"model/other") == nil {
 		t.Fatal("transitive dependency types were not registered")
 	}
 	for path, want := range map[string][]string{
-		"example.com/dependencies/source":        {"Provide"},
-		"example.com/dependencies/source/nested": {"Extra"},
-		"example.com/dependencies/shared":        nil,
-		"unknown":                                nil,
+		fixture + "handlers/receiver": {"DeleteResource", "BodyByName"},
+		fixture + "model":             nil,
+		fixture + "model/other":       nil,
+		"unknown":                     nil,
 	} {
 		var names []string
-		for _, fn := range p.Functions(path) {
+		for _, fn := range lookupFunctions(t, p, path) {
 			names = append(names, fn.Func.Name())
 		}
 		if !slices.Equal(names, want) {
 			t.Errorf("declarations in %s = %v, want %v", path, names, want)
 		}
 	}
-
-	dir := filepath.Join(root, "source")
-	if p.Package(dir) != p.Package("example.com/dependencies/source") || len(p.Functions(dir)) != 1 || p.Functions(dir)[0].Func != p.Functions("example.com/dependencies/source")[0].Func {
-		t.Fatal("directory and import path do not resolve to the same loaded declarations")
+	functions := lookupFunctions(t, p, fixture+"providers")
+	byDirectory := lookupFunctions(t, p, dir)
+	if p.Package(dir) != p.Package(fixture+"providers") || len(byDirectory) != len(functions) || len(functions) == 0 {
+		t.Fatal("directory and import path do not resolve to the same loaded package")
 	}
-	var found bool
-	for _, fn := range p.Functions("example.com/dependencies/source") {
-		found = true
-		if fn.Decl == nil || fn.Decl.Body == nil || fn.Info == nil || !strings.Contains(fn.Doc, "Provide supplies") {
-			t.Fatalf("selected source metadata is missing: %+v", fn)
+	for i, fn := range functions {
+		if fn.Func != byDirectory[i].Func {
+			t.Fatal("directory and import path do not share declarations")
 		}
-		if !types.Identical(fn.Func.Signature().Results().At(0).Type(), shared.Scope().Lookup("Value").Type()) {
-			t.Fatal("dependency types do not share the selected package's type universe")
+		if fn.Func.Name() == "IntID" {
+			if fn.Decl == nil || fn.Decl.Body == nil || fn.Info == nil || !strings.Contains(fn.Doc, "parses the ID") {
+				t.Fatalf("selected source metadata is missing: %+v", fn)
+			}
+			if !types.Identical(fn.Func.Signature().Results().At(0).Type(), model.Scope().Lookup("ID").Type()) {
+				t.Fatal("dependency types do not share the selected package's type universe")
+			}
+			return
 		}
 	}
-	if !found {
-		t.Fatal("selected provider was not loaded")
-	}
+	t.Fatal("selected provider was not loaded")
 }

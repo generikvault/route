@@ -1,4 +1,4 @@
-package source
+package project
 
 import (
 	"errors"
@@ -12,6 +12,34 @@ import (
 	"github.com/bmatcuk/doublestar/v4"
 	"golang.org/x/mod/module"
 )
+
+// ExpandPattern resolves a module-relative package pattern or validates an import
+// path. Disk discovery is only used for module-relative patterns.
+func ExpandPattern(dir, pattern string) ([]string, error) {
+	if !strings.HasPrefix(filepath.ToSlash(pattern), "./") {
+		path, err := importPath(pattern)
+		if err != nil {
+			return nil, err
+		}
+		return []string{path}, nil
+	}
+	root, err := ModuleRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	normalized, err := localPattern(pattern)
+	if err != nil {
+		return nil, err
+	}
+	if strings.ContainsAny(normalized, "*?[]{}") {
+		return expandDirectories(root, dir, pattern)
+	}
+	path := filepath.Join(root, filepath.FromSlash(normalized))
+	if path == dir {
+		return nil, fmt.Errorf("package pattern %q matched no usable packages for the active build", pattern)
+	}
+	return []string{path}, nil
+}
 
 func importPath(path string) (string, error) {
 	if strings.ContainsAny(path, "*?[]{}") {

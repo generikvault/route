@@ -12,15 +12,13 @@ import (
 	"github.com/generikvault/route/internal/project"
 )
 
-func (compiler *Compiler) Emit(p *project.Project, _ generator.Analysis) ([]generator.Artifact, error) {
-	if compiler.plan == nil {
-		return nil, fmt.Errorf("routing compiler must analyze before emission")
+func (*Compiler) Emit(p *project.Project, analysis generator.Analysis) ([]generator.Artifact, error) {
+	plan, ok := analysis.Plan.(routingPlan)
+	if !ok {
+		return nil, fmt.Errorf("routing emitter requires a routing analysis plan")
 	}
-	file, err := p.NewGoFile()
-	if err != nil {
-		return nil, err
-	}
-	content, err := emitRoutes(file, *compiler.plan)
+	file := p.NewGoFile()
+	content, err := emitRoutes(file, plan)
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +72,7 @@ func emitAdapter(file *generate.File, plan routingPlan, handler handlerPlan, nam
 		file: file, handler: handler,
 		request:       body.Name("r"),
 		values:        make([]ast.Expr, len(handler.bindings)),
-		returnsResult: plan.serveResult != nil,
+		returnsResult: plan.serveResult.Func != nil,
 	}
 	var results []*ast.Field
 	if e.returnsResult {
@@ -86,7 +84,7 @@ func emitAdapter(file *generate.File, plan routingPlan, handler handlerPlan, nam
 		return nil, err
 	}
 	if e.returnsResult {
-		body.Call(invoke(file.Symbol(plan.serveResult), w, e.request, run))
+		body.Call(invoke(file.Symbol(plan.serveResult.Func), w, e.request, run))
 	} else {
 		workFailure, workErr := body.IfDefine("err", invoke(run), hasError)
 		workFailure.Call(invoke(packageMember(file, "net/http", "http", "Error"), w, invoke(member(workErr, "Error")),

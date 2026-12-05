@@ -3,30 +3,30 @@ package openapi
 import (
 	"fmt"
 	"go/types"
-	"path"
 	"strconv"
 	"strings"
 	"unicode"
 
+	"github.com/bmatcuk/doublestar/v4"
 	"github.com/ettle/strcase"
 )
 
 // prefixRule overrides the schema prefix for matching Go import paths.
 type prefixRule struct {
-	parts  []string
-	prefix string
+	pattern string
+	prefix  string
 }
 
 // newPrefixRule validates an import-path glob and schema prefix.
 func newPrefixRule(pattern, prefix string) (prefixRule, error) {
-	rule := prefixRule{parts: strings.Split(pattern, "/"), prefix: prefix}
-	for _, part := range rule.parts {
+	rule := prefixRule{pattern: pattern, prefix: prefix}
+	for _, part := range strings.Split(pattern, "/") {
 		if part == "" || part == "." || part == ".." || strings.Contains(part, `\`) {
 			return rule, fmt.Errorf("openapi.PackagePrefix: invalid import-path glob %q", pattern)
 		}
-		if _, err := path.Match(part, ""); err != nil {
-			return rule, fmt.Errorf("openapi.PackagePrefix: glob %q: %w", pattern, err)
-		}
+	}
+	if _, err := doublestar.Match(pattern, ""); err != nil {
+		return rule, fmt.Errorf("openapi.PackagePrefix: glob %q: %w", pattern, err)
 	}
 	if prefix != "" && !isSchemaName(prefix) {
 		return rule, fmt.Errorf("openapi.PackagePrefix: prefix %q must be ASCII PascalCase or empty", prefix)
@@ -35,29 +35,8 @@ func newPrefixRule(pattern, prefix string) (prefixRule, error) {
 }
 
 func (r prefixRule) matches(importPath string) bool {
-	parts := strings.Split(importPath, "/")
-	type position struct{ pattern, path int }
-	seen := make(map[position]bool)
-	var match func(int, int) bool
-	match = func(patternIndex, pathIndex int) bool {
-		key := position{patternIndex, pathIndex}
-		if seen[key] {
-			return false
-		}
-		seen[key] = true
-		if patternIndex == len(r.parts) {
-			return pathIndex == len(parts)
-		}
-		if r.parts[patternIndex] == "**" {
-			return match(patternIndex+1, pathIndex) || pathIndex < len(parts) && match(patternIndex, pathIndex+1)
-		}
-		if pathIndex == len(parts) {
-			return false
-		}
-		matched, _ := path.Match(r.parts[patternIndex], parts[pathIndex])
-		return matched && match(patternIndex+1, pathIndex+1)
-	}
-	return match(0, 0)
+	matched, _ := doublestar.Match(r.pattern, importPath)
+	return matched
 }
 
 func isSchemaName(name string) bool {

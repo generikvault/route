@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/generikvault/route"
 	"github.com/generikvault/route/require"
 	"github.com/generikvault/route/routetest"
 )
@@ -12,9 +11,8 @@ import (
 // A dependency can fulfill a prefix requirement even when it is absent from
 // the handler signature. Repeated dependencies count only once.
 func ExampleProviderPrefix() {
-	err := route.Generate(
-		routetest.Synthetic(),
-		routetest.Bindings(`
+	err := (routetest.Env{
+		Bindings: []string{`
 type User struct{}
 type V2 struct{}
 type Resource struct{}
@@ -22,14 +20,14 @@ func CurrentUser() User
 // Path: api/v2
 func Version() V2
 func NewResource(user User, api V2) Resource
-`),
-		routetest.Handlers(`func Get(resource Resource, user User, again Resource)`),
-		require.ProviderPrefix(
-			require.ExactlyOne(require.Named("user")),
-			require.ExactlyOne(require.Named("api")),
-		),
-		routetest.OutputGo(os.Stdout, "serveGet"),
-	)
+`},
+		Handlers:    []string{`func Get(resource Resource, user User, again Resource)`},
+		OutputGo:    os.Stdout,
+		GoFunctions: []string{"serveGet"},
+	}).Synthetic(require.ProviderPrefix(
+		require.ExactlyOne(require.Named("user")),
+		require.ExactlyOne(require.Named("api")),
+	))
 	if err != nil {
 		panic(err)
 	}
@@ -48,14 +46,13 @@ func NewResource(user User, api V2) Resource
 }
 
 func ExampleProviderPrefix_missing() {
-	err := route.Generate(
-		routetest.Synthetic(),
-		routetest.Bindings(`// Path: {argname}/{value}
-func Int(value string) int`),
-		routetest.Handlers(`func GetNews(newsID int)`),
-		require.ProviderPrefix(require.ExactlyOne(require.Type[string]())),
-		routetest.OutputGo(os.Stdout, "Handler"),
-	)
+	err := (routetest.Env{
+		Bindings: []string{`// Path: {argname}/{value}
+func Int(value string) int`},
+		Handlers:    []string{`func GetNews(newsID int)`},
+		OutputGo:    os.Stdout,
+		GoFunctions: []string{"Handler"},
+	}).Synthetic(require.ProviderPrefix(require.ExactlyOne(require.Type[string]())))
 	fmt.Println(err)
 	// Output:
 	// route.example.GetNews at handlers_2.go:2:6: provider prefix requirement 1: expected exactly one binding matching string, found 0

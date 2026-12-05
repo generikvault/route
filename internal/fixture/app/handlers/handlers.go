@@ -6,8 +6,8 @@ import (
 	"net/http"
 
 	"github.com/generikvault/route"
-	"github.com/generikvault/route/internal/fixture/model"
-	other "github.com/generikvault/route/internal/fixture/other"
+	"github.com/generikvault/route/internal/fixture/app/model"
+	other "github.com/generikvault/route/internal/fixture/app/model/other"
 )
 
 func PostNews(ctx context.Context, newsID int) error {

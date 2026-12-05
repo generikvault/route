@@ -33,8 +33,12 @@ func (p *Project) loadDestination(overlay map[string][]byte) (destination, error
 	if pkg.Module != nil {
 		moduleName = pkg.Module.Path
 	}
+	names, err := destinationNames(pkg.GoFiles)
+	if err != nil {
+		return destination{}, err
+	}
 	return destination{
-		name: pkg.Name, importPath: pkg.PkgPath, moduleName: moduleName, goFiles: pkg.GoFiles,
+		name: pkg.Name, importPath: pkg.PkgPath, moduleName: moduleName, names: names,
 	}, nil
 }
 

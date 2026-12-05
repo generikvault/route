@@ -11,6 +11,11 @@ import (
 type Analysis struct {
 	Routes      []Route
 	ServeResult project.Function
+
+	// Plan carries the analyzer-specific emission plan. Matching emitters check
+	// its concrete type; metadata-only emitters use Routes and ServeResult.
+	// Like the shared metadata, the plan must be treated as read-only.
+	Plan any
 }
 
 // Route describes an HTTP operation and the values bound from its URL.

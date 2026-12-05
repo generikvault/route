@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	generated "github.com/generikvault/route/internal/fixture/api"
-	"github.com/generikvault/route/internal/fixture/model"
+	generated "github.com/generikvault/route/internal/fixture/app/api"
+	"github.com/generikvault/route/internal/fixture/app/model"
 )
 
 func ExampleHandler() {

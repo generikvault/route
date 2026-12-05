@@ -22,8 +22,8 @@ func goOverlay(path, tool string) (map[string][]byte, error) {
 
 // CheckGenerated verifies the header of an existing file in the destination package.
 func (p *Project) CheckGenerated(name, header, tool string) error {
-	if p.synthetic {
-		return errors.New("synthetic projects require a test output emitter and cannot write files")
+	if p.root == "" {
+		return errors.New("disk output unavailable: configure an in-memory output")
 	}
 	_, err := checkGenerated(filepath.Join(p.dir, name), header, tool)
 	return err
@@ -45,6 +45,9 @@ func checkGenerated(path, header, tool string) (bool, error) {
 
 // WriteGoFile validates and writes the generated Go file configured at load time.
 func (p *Project) WriteGoFile(content []byte) error {
+	if p.root == "" {
+		return errors.New("disk output unavailable: configure an in-memory output")
+	}
 	if p.goFile == "" {
 		return errors.New("no generated Go file configured")
 	}
@@ -56,8 +59,8 @@ func (p *Project) WriteGoFile(content []byte) error {
 
 // WriteFile replaces a file in the destination package if its content changed.
 func (p *Project) WriteFile(name string, content []byte) error {
-	if p.synthetic {
-		return errors.New("synthetic projects cannot write files")
+	if p.root == "" {
+		return errors.New("disk output unavailable: configure an in-memory output")
 	}
 	path := filepath.Join(p.dir, name)
 	mode := fs.FileMode(0644)

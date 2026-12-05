@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/generikvault/route"
 	"github.com/generikvault/route/routetest"
 )
 
@@ -91,12 +90,11 @@ func ScopedByName(use func(string) error) error { return use("") }
 				handlers = endpoint
 			}
 			var output bytes.Buffer
-			err := route.Generate(
-				routetest.Synthetic(),
-				routetest.Bindings(bindings),
-				routetest.Handlers(handlers),
-				routetest.OutputGo(&output),
-			)
+			err := (routetest.Env{
+				Bindings: []string{bindings},
+				Handlers: []string{handlers},
+				OutputGo: &output,
+			}).Synthetic()
 			if err == nil {
 				t.Fatal("generation unexpectedly succeeded")
 			}

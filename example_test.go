@@ -7,66 +7,19 @@ import (
 	"github.com/generikvault/route/routetest"
 )
 
-// Generate runs in the destination package, just as go generate does.
-// Use the existing fixture application's providers, handlers and output package.
-func ExampleGenerate() {
-	dir, err := os.Getwd()
-	if err != nil {
-		panic(err)
-	}
-	if err := os.Chdir("internal/fixture/api"); err != nil {
-		panic(err)
-	}
-	defer func() {
-		if err := os.Chdir(dir); err != nil {
-			panic(err)
-		}
-	}()
-
-	err = route.Generate(
-		route.Bindings("github.com/generikvault/route", "./internal/fixture/providers/**"),
-		route.Handlers("./internal/fixture/handlers/**"),
-		route.QueryByName("params"),
-		routetest.OutputGo(os.Stdout, "Handler"),
-	)
-	if err != nil {
-		panic(err)
-	}
-	// Output:
-	// func Handler() *router.Router {
-	// 	routes := &router.Router{}
-	// 	routes.Register("GET", []string{"database", ""}, false, http.HandlerFunc(serveGetDependencies))
-	// 	routes.Register("GET", []string{"files", "index"}, false, http.HandlerFunc(serveGetFileIndex))
-	// 	routes.Register("GET", []string{"files"}, true, http.HandlerFunc(serveGetFiles))
-	// 	routes.Register("GET", []string{"filters"}, false, http.HandlerFunc(serveGetFilters))
-	// 	routes.Register("GET", []string{"gitlab"}, false, http.HandlerFunc(serveGetGitlab))
-	// 	routes.Register("GET", []string{"hello"}, false, http.HandlerFunc(serveGetIt))
-	// 	routes.Register("GET", []string{"result"}, false, http.HandlerFunc(serveGetOptionalResult))
-	// 	routes.Register("GET", []string{"preview"}, false, http.HandlerFunc(serveGetPreview))
-	// 	routes.Register("GET", []string{"report"}, false, http.HandlerFunc(serveGetReport))
-	// 	routes.Register("GET", []string{"scoped"}, false, http.HandlerFunc(serveGetScoped))
-	// 	routes.Register("GET", []string{"id", "featured"}, false, http.HandlerFunc(serveGetSpecial))
-	// 	routes.Register("GET", []string{"id", ""}, false, http.HandlerFunc(serveGetValue))
-	// 	routes.Register("HEAD", []string{"status"}, false, http.HandlerFunc(serveHeadStatus))
-	// 	routes.Register("PATCH", []string{"work"}, false, http.HandlerFunc(servePATCHWork))
-	// 	routes.Register("POST", []string{}, false, http.HandlerFunc(servePostBody))
-	// 	routes.Register("POST", []string{"module", "", "monitor", ""}, false, http.HandlerFunc(servePostMonitor))
-	// 	routes.Register("POST", []string{"news-id", ""}, false, http.HandlerFunc(servePostNews))
-	// 	routes.Register("PUT", []string{}, false, http.HandlerFunc(servePutBody))
-	// 	routes.Register("DELETE", []string{"remove"}, false, http.HandlerFunc(serveDeleteResource))
-	// 	return routes
-	// }
-}
-
 func ExampleFixed() {
-	err := route.Generate(
-		route.Bindings("github.com/generikvault/route"),
-		routetest.Handlers(`
+	err := (routetest.Env{
+		Packages: map[string]string{"github.com/generikvault/route": `package route
+type Fixed struct{}
+// Path: {argname}
+func ProvideFixed() Fixed`},
+		Handlers: []string{`
 import "github.com/generikvault/route"
 func GetStatus(probeAPI, v1 route.Fixed)
-`),
-		routetest.OutputGo(os.Stdout, "Handler"),
-	)
+`},
+		OutputGo:    os.Stdout,
+		GoFunctions: []string{"Handler"},
+	}).Synthetic(route.Bindings("github.com/generikvault/route"))
 	if err != nil {
 		panic(err)
 	}
@@ -81,16 +34,16 @@ func GetStatus(probeAPI, v1 route.Fixed)
 // Name-specific providers take priority over type-only providers. A generic
 // provider can supply a body whose anonymous type is declared by the handler.
 func ExampleBindings_byName() {
-	err := route.Generate(
-		routetest.Synthetic(),
-		routetest.Bindings(`
+	err := (routetest.Env{
+		Bindings: []string{`
 func String() string
 func TokenByName() string
 func BodyByName[T any]() T
-`),
-		routetest.Handlers(`func Post(token string, label string, body struct{ Name string })`),
-		routetest.OutputGo(os.Stdout, "servePost"),
-	)
+`},
+		Handlers:    []string{`func Post(token string, label string, body struct{ Name string })`},
+		OutputGo:    os.Stdout,
+		GoFunctions: []string{"servePost"},
+	}).Synthetic()
 	if err != nil {
 		panic(err)
 	}
@@ -111,17 +64,17 @@ func BodyByName[T any]() T
 // Dependencies precede their consumers. Direct arguments and repeated uses
 // share the same resolved provider value within a request.
 func ExampleBindings_dependencies() {
-	err := route.Generate(
-		routetest.Synthetic(),
-		routetest.Bindings(`
+	err := (routetest.Env{
+		Bindings: []string{`
 type DB struct{}
 type User struct{}
 func Database() *DB
 func CurrentUser(db *DB) User
-`),
-		routetest.Handlers(`func Get(user User, db *DB, again User)`),
-		routetest.OutputGo(os.Stdout, "serveGet"),
-	)
+`},
+		Handlers:    []string{`func Get(user User, db *DB, again User)`},
+		OutputGo:    os.Stdout,
+		GoFunctions: []string{"serveGet"},
+	}).Synthetic()
 	if err != nil {
 		panic(err)
 	}
@@ -141,17 +94,17 @@ func CurrentUser(db *DB) User
 // Callback providers keep their scope open while downstream providers and
 // the handler run. Implementations perform cleanup after their callback returns.
 func ExampleBindings_scopes() {
-	err := route.Generate(
-		routetest.Synthetic(),
-		routetest.Bindings(`
+	err := (routetest.Env{
+		Bindings: []string{`
 type DB struct{}
 type Tx struct{}
 func Database(use func(*DB) error) error
 func Transaction(db *DB, use func(*Tx) error) error
-`),
-		routetest.Handlers(`func Post(db *DB, tx *Tx) error`),
-		routetest.OutputGo(os.Stdout, "servePost"),
-	)
+`},
+		Handlers:    []string{`func Post(db *DB, tx *Tx) error`},
+		OutputGo:    os.Stdout,
+		GoFunctions: []string{"servePost"},
+	}).Synthetic()
 	if err != nil {
 		panic(err)
 	}
@@ -172,18 +125,18 @@ func Transaction(db *DB, use func(*Tx) error) error
 // Path directives compose in dependency order. A remaining-path input must
 // make the final path contribution and receives all remaining decoded segments.
 func ExampleBindings_paths() {
-	err := route.Generate(
-		routetest.Synthetic(),
-		routetest.Bindings(`
+	err := (routetest.Env{
+		Bindings: []string{`
 type API struct{}
 // Path: api/v1
 func Version() API
 // Path: {argname}/{tail...}
 func FilesByName(tail []string) []string
-`),
-		routetest.Handlers(`func Get(api API, files []string)`),
-		routetest.OutputGo(os.Stdout, "Handler", "serveGet"),
-	)
+`},
+		Handlers:    []string{`func Get(api API, files []string)`},
+		OutputGo:    os.Stdout,
+		GoFunctions: []string{"Handler", "serveGet"},
+	}).Synthetic()
 	if err != nil {
 		panic(err)
 	}
@@ -209,16 +162,16 @@ func FilesByName(tail []string) []string
 // ServeResult wraps argument binding and the handler call. Its implementation
 // handles the returned error and serializes the value after provider cleanup.
 func ExampleBindings_results() {
-	err := route.Generate(
-		routetest.Synthetic(),
-		routetest.Bindings(`
+	err := (routetest.Env{
+		Bindings: []string{`
 import "net/http"
 type News struct { Title string }
 func ServeResult(w http.ResponseWriter, r *http.Request, run func() (any, error))
-`),
-		routetest.Handlers(`func GetNews() (News, error)`),
-		routetest.OutputGo(os.Stdout, "serveGetNews"),
-	)
+`},
+		Handlers:    []string{`func GetNews() (News, error)`},
+		OutputGo:    os.Stdout,
+		GoFunctions: []string{"serveGetNews"},
+	}).Synthetic()
 	if err != nil {
 		panic(err)
 	}
@@ -237,19 +190,19 @@ func ServeResult(w http.ResponseWriter, r *http.Request, run func() (any, error)
 // A method's receiver is provided before its arguments. Context and request
 // arguments come directly from the current request and need no providers.
 func ExampleHandlers() {
-	err := route.Generate(
-		routetest.Synthetic(),
-		routetest.Bindings(`
+	err := (routetest.Env{
+		Bindings: []string{`
 type Controller struct{}
 func NewController() *Controller
-`),
-		routetest.Handlers(`
+`},
+		Handlers: []string{`
 import "context"
 import "net/http"
 func (controller *Controller) Get(ctx context.Context, request *http.Request)
-`),
-		routetest.OutputGo(os.Stdout, "serveGet"),
-	)
+`},
+		OutputGo:    os.Stdout,
+		GoFunctions: []string{"serveGet"},
+	}).Synthetic()
 	if err != nil {
 		panic(err)
 	}
@@ -267,12 +220,11 @@ func (controller *Controller) Get(ctx context.Context, request *http.Request)
 
 // Pointer fields are optional; slices collect repeated query values.
 func ExampleQueryByName() {
-	err := route.Generate(
-		routetest.Synthetic(),
-		route.QueryByName("filter"),
-		routetest.Handlers(`func Get(filter struct { Limit *int; Labels []string })`),
-		routetest.OutputGo(os.Stdout, "serveGet"),
-	)
+	err := (routetest.Env{
+		Handlers:    []string{`func Get(filter struct { Limit *int; Labels []string })`},
+		OutputGo:    os.Stdout,
+		GoFunctions: []string{"serveGet"},
+	}).Synthetic(route.QueryByName("filter"))
 	if err != nil {
 		panic(err)
 	}

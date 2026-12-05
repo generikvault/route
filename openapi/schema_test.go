@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/generikvault/route/internal/generator"
 	"gopkg.in/yaml.v3"
 )
 
@@ -226,7 +227,7 @@ func TestGeneratedOpenAPIResponses(t *testing.T) {
 	if value == nil { w.WriteHeader(http.StatusNoContent); return }
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(value)`)
-	content, err := emitDocument("test", []handler{
+	content, err := emitDocument("test", []generator.Route{
 		{Method: "GET", Path: []string{"object"}, Result: pkg.Scope().Lookup("Object").Type()},
 		{Method: "GET", Path: []string{"empty"}},
 	}, source)

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/generikvault/route/internal/generator"
 	"github.com/generikvault/route/internal/project"
 	"gopkg.in/yaml.v3"
 )
@@ -160,7 +161,7 @@ func TestServeResultBranchResponses(t *testing.T) {
 		t.Fatalf("incorrect branch responses: %+v", responses)
 	}
 
-	content, err := emitDocument("test", []handler{
+	content, err := emitDocument("test", []generator.Route{
 		{Method: "GET", Path: []string{"one"}, Result: stringType},
 		{Method: "POST", Path: []string{"two"}, Result: types.Typ[types.Int]},
 	}, source)

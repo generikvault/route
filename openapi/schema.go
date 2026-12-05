@@ -75,7 +75,6 @@ func (s *jsonSchemas) schema(typ types.Type) openAPISchema {
 				return openAPISchema{}
 			}
 			s.names[typ] = name
-			s.definitions[name] = openAPISchema{}
 			s.definitions[name] = s.schema(named.Underlying())
 			return openAPISchema{Ref: "#/components/schemas/" + name}
 		}

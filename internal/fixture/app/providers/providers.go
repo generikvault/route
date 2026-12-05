@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/generikvault/route/internal/fixture/handlers/deep/receiver"
-	"github.com/generikvault/route/internal/fixture/model"
+	"github.com/generikvault/route/internal/fixture/app/handlers/receiver"
+	"github.com/generikvault/route/internal/fixture/app/model"
 )
 
 // IntID parses the ID from the request path.

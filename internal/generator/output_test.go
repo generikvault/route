@@ -10,6 +10,15 @@ import (
 	"github.com/generikvault/route/internal/project"
 )
 
+func memoryProject(t *testing.T, path string) *project.Project {
+	t.Helper()
+	p, err := project.New(project.Destination{ImportPath: path, PackageName: "output"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
 type emitterFunc func(*project.Project, Analysis) ([]Artifact, error)
 
 func (emit emitterFunc) Emit(p *project.Project, analysis Analysis) ([]Artifact, error) {
@@ -23,9 +32,6 @@ func (analyze analyzerFunc) Analyze(p *project.Project, sources Sources) (Analys
 }
 
 func TestAdditionalArtifacts(t *testing.T) {
-	dir := t.TempDir()
-	t.Chdir(dir)
-	t.Setenv("PATH", t.TempDir())
 	failure := errors.New("emitter failed")
 	for _, tt := range []struct {
 		name         string
@@ -36,13 +42,10 @@ func TestAdditionalArtifacts(t *testing.T) {
 		{name: "additional file", artifactName: "routes.txt"},
 		{name: "emitter error", emitError: failure, wantError: "emitter failed"},
 		{name: "duplicate file", artifactName: "generated.go", wantError: "duplicate generated filename"},
+		{name: "invalid file", artifactName: "../routes.txt", wantError: "invalid generated filename"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			called := false
 			cfg := Config{
-				LoadOptions: project.LoadOptions{Synthetic: &project.SyntheticOptions{
-					Path: "example.com/emission", Name: "emission",
-				}},
 				Analyzer: analyzerFunc(func(*project.Project, Sources) (Analysis, error) { return Analysis{}, nil }),
 				Emitters: []Emitter{emitterFunc(func(*project.Project, Analysis) ([]Artifact, error) {
 					return []Artifact{{Name: "generated.go", Content: []byte("package emission\nfunc Handler() {}\n")}}, nil
@@ -51,34 +54,19 @@ func TestAdditionalArtifacts(t *testing.T) {
 			cfg.Emitters = append(cfg.Emitters, emitterFunc(func(p *project.Project, plan Analysis) ([]Artifact, error) {
 				return []Artifact{{Name: tt.artifactName, Content: []byte("routes")}}, tt.emitError
 			}))
-			emitters := cfg.Emitters
-			cfg.Emitters = []Emitter{emitterFunc(func(p *project.Project, analysis Analysis) ([]Artifact, error) {
-				artifacts, err := EmitAll(p, analysis, emitters...)
+			artifacts, err := Build(memoryProject(t, "example.com/emission"), cfg)
+			if tt.wantError == "" {
 				if err != nil {
-					return nil, err
+					t.Fatal(err)
 				}
-				called = true
-				if len(artifacts) != 2 || artifacts[0].Name != "generated.go" || artifacts[1].Name != "routes.txt" || string(artifacts[1].Content) != "routes" {
+				if len(artifacts) != 2 || artifacts[0].Name != "generated.go" || artifacts[1].Name != "routes.txt" || string(artifacts[1].Content) != "routes" || !strings.Contains(string(artifacts[0].Content), "func Handler()") {
 					t.Fatalf("unexpected artifacts: %v", artifacts)
 				}
-				if !strings.Contains(string(artifacts[0].Content), "func Handler()") {
-					t.Fatal("missing generated Go source")
-				}
-				return nil, nil
-			})}
-			err := Generate(cfg)
-			if tt.wantError == "" {
-				if err != nil || !called {
-					t.Fatalf("output called = %t, error = %v", called, err)
-				}
-			} else if err == nil || !strings.Contains(err.Error(), tt.wantError) || called {
-				t.Fatalf("expected %q without output, got %v, output called = %t", tt.wantError, err, called)
+			} else if err == nil || !strings.Contains(err.Error(), tt.wantError) || len(artifacts) != 0 {
+				t.Fatalf("expected %q without artifacts, got %v, %v", tt.wantError, err, artifacts)
 			}
 			if tt.emitError != nil && !errors.Is(err, tt.emitError) {
 				t.Fatalf("lost emitter error: %v", err)
-			}
-			if _, err := os.Stat("generated.go"); !os.IsNotExist(err) {
-				t.Fatalf("unexpected filesystem output: %v", err)
 			}
 		})
 	}

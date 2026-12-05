@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ettle/strcase"
+	"github.com/generikvault/route/internal/generator"
 	"github.com/generikvault/route/internal/project"
 )
 
@@ -45,7 +46,7 @@ type handlerPlan struct {
 	project.Function
 	method     string
 	path       []string
-	pathParams []pathParameter
+	pathParams []generator.PathParameter
 	remainder  string
 	receiver   bool
 	arguments  []argumentPlan
@@ -56,8 +57,7 @@ type handlerPlan struct {
 
 type routingPlan struct {
 	handlers    []handlerPlan
-	serveResult *types.Func
-	serveSource project.Function
+	serveResult project.Function
 }
 
 var (
@@ -79,13 +79,12 @@ func loadRoutingTypes(p *project.Project) routingTypes {
 func planHandlers(declarations []project.Function, source routingTypes, bindings bindingPlan, cfg *Compiler) (routingPlan, error) {
 	plan := routingPlan{
 		handlers:    make([]handlerPlan, 0, len(declarations)),
-		serveResult: bindings.serveResult.Func,
-		serveSource: bindings.serveResult,
+		serveResult: bindings.serveResult,
 	}
 	paths := make(map[string]project.Function, len(declarations))
 	used := make(map[string]bool, len(cfg.queryNames))
 	for _, decl := range declarations {
-		if !project.Exported(decl) {
+		if !decl.Func.Exported() {
 			continue
 		}
 		method := httpMethod(decl.Func.Name())
@@ -99,7 +98,7 @@ func planHandlers(declarations []project.Function, source routingTypes, bindings
 		if err := handler.checkProviderPrefixes(cfg.providerPrefixes); err != nil {
 			return plan, fmt.Errorf("%s: %w", decl, err)
 		}
-		if handler.result != nil && plan.serveResult == nil {
+		if handler.result != nil && plan.serveResult.Func == nil {
 			return plan, fmt.Errorf("%s: value-returning handler requires a ServeResult in a binding package", decl)
 		}
 		key := fmt.Sprintf("%s %q %t", method, handler.path, handler.remainder != "")

@@ -9,7 +9,7 @@ import (
 )
 
 func TestGeneratedOpenAPIPath(t *testing.T) {
-	content, err := os.ReadFile(filepath.Join("..", "internal", "fixture", "api", FileName))
+	content, err := os.ReadFile(filepath.Join("..", "internal", "fixture", "app", "api", FileName))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestGeneratedOpenAPIPath(t *testing.T) {
 }
 
 func TestGeneratedOpenAPINestedResponse(t *testing.T) {
-	content, err := os.ReadFile(filepath.Join("..", "internal", "fixture", "api", FileName))
+	content, err := os.ReadFile(filepath.Join("..", "internal", "fixture", "app", "api", FileName))
 	if err != nil {
 		t.Fatal(err)
 	}

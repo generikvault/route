@@ -1,3 +1,4 @@
+// Package openapi provides route options for generating OpenAPI documents.
 package openapi
 
 import (
@@ -69,25 +70,7 @@ func PackagePrefix(pattern, prefix string) route.Option {
 }
 
 func (options *emitter) Emit(p *project.Project, analysis generator.Analysis) ([]generator.Artifact, error) {
-	handlers := make([]handler, 0, len(analysis.Routes))
-	for _, route := range analysis.Routes {
-		handler := handler{
-			Function: route.Function, Method: route.Method, Path: route.Path,
-			Remainder: route.Remainder, Result: route.Result,
-			PathParams: make([]pathParameter, 0, len(route.PathParams)),
-			Query:      make([]queryParameter, 0, len(route.Query)),
-		}
-		for _, param := range route.PathParams {
-			handler.PathParams = append(handler.PathParams, pathParameter{Name: param.Name, Type: param.Type})
-		}
-		for _, param := range route.Query {
-			handler.Query = append(handler.Query, queryParameter{
-				Name: param.Name, Kind: param.Kind, Pointer: param.Pointer, Slice: param.Slice,
-			})
-		}
-		handlers = append(handlers, handler)
-	}
-	content, err := emitDocument(p.ModuleName(), handlers, analysis.ServeResult, options.prefixes...)
+	content, err := emitDocument(p.ModuleName(), analysis.Routes, analysis.ServeResult, options.prefixes...)
 	if err != nil {
 		return nil, fmt.Errorf("generate %s: %w", FileName, err)
 	}

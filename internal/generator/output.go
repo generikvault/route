@@ -7,7 +7,9 @@ import (
 	"github.com/generikvault/route/internal/project"
 )
 
-// Emitter generates artifacts from the completed route analysis.
+// Emitter generates artifacts from the completed route analysis. It must treat
+// its inputs as read-only. Artifact generation and output are separate concerns;
+// emitters should return artifacts rather than write destination files.
 type Emitter interface {
 	Emit(*project.Project, Analysis) ([]Artifact, error)
 }
@@ -18,23 +20,6 @@ type Artifact struct {
 	Name    string
 	Content []byte
 	Header  string
-}
-
-// EmitAll runs the supplied emitters and validates their combined filenames.
-// A wrapper can use it to inspect all artifacts before producing any output.
-func EmitAll(p *project.Project, analysis Analysis, emitters ...Emitter) ([]Artifact, error) {
-	artifacts := make([]Artifact, 0, len(emitters))
-	for _, emitter := range emitters {
-		additional, err := emitter.Emit(p, analysis)
-		if err != nil {
-			return nil, err
-		}
-		artifacts = append(artifacts, additional...)
-	}
-	if err := validateArtifacts(artifacts); err != nil {
-		return nil, err
-	}
-	return artifacts, nil
 }
 
 func validateArtifacts(artifacts []Artifact) error {

@@ -5,11 +5,11 @@ package generated
 import (
 	"fmt"
 	"github.com/generikvault/route"
-	"github.com/generikvault/route/internal/fixture/handlers"
-	"github.com/generikvault/route/internal/fixture/model"
-	model2 "github.com/generikvault/route/internal/fixture/other"
-	"github.com/generikvault/route/internal/fixture/providers"
-	providers2 "github.com/generikvault/route/internal/fixture/providers/specific"
+	"github.com/generikvault/route/internal/fixture/app/handlers"
+	"github.com/generikvault/route/internal/fixture/app/handlers/receiver"
+	"github.com/generikvault/route/internal/fixture/app/model"
+	model2 "github.com/generikvault/route/internal/fixture/app/model/other"
+	"github.com/generikvault/route/internal/fixture/app/providers"
 	"github.com/generikvault/route/router"
 	"net/http"
 	"strconv"
@@ -254,7 +254,7 @@ func servePostNews(w http.ResponseWriter, r *http.Request) {
 }
 func servePutBody(w http.ResponseWriter, r *http.Request) {
 	providers.ServeResult(w, r, func() (any, error) {
-		body, err := providers2.BodyByName(r)
+		body, err := receiver.BodyByName(r)
 		if err != nil {
 			return nil, err
 		}

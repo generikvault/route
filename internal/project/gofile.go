@@ -9,10 +9,14 @@ import (
 )
 
 // NewGoFile builds Go source for the destination and reserves names declared in its active files.
-func (p *Project) NewGoFile() (*generate.File, error) {
+func (p *Project) NewGoFile() *generate.File {
+	return generate.NewFile(p.destination.name, p.destination.importPath, p.destination.names...)
+}
+
+func destinationNames(paths []string) ([]string, error) {
 	fset := token.NewFileSet()
 	var names []string
-	for _, path := range p.destination.goFiles {
+	for _, path := range paths {
 		source, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
 		if err != nil {
 			return nil, err
@@ -37,5 +41,5 @@ func (p *Project) NewGoFile() (*generate.File, error) {
 			}
 		}
 	}
-	return generate.NewFile(p.destination.name, p.destination.importPath, names...), nil
+	return names, nil
 }

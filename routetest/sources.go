@@ -5,128 +5,68 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"go/types"
-	"slices"
-	"strconv"
 
-	"github.com/generikvault/route"
 	"github.com/generikvault/route/internal/generator"
 	"github.com/generikvault/route/internal/project"
-	"golang.org/x/tools/go/packages"
 )
-
-type declarationSource struct {
-	filename, content string
-}
 
 type declarationInput struct {
 	source, role string
 }
 
 // declarationSet owns the shared package for one set of in-memory declarations.
-// Each preparation creates fresh syntax and types so the configuration is reusable.
+// Env parses its declarations; Resolve assigns the checked functions to roles.
 type declarationSet struct {
-	inputs        []declarationInput
-	outputEnabled func() bool
-	pkg           *packages.Package
+	roles map[*ast.FuncDecl]string
 }
 
-func (input *declarationSet) Prepare(_ string, opts *project.LoadOptions) error {
-	if !input.outputEnabled() {
-		return fmt.Errorf("in-memory sources require a test output emitter")
+func (input *declarationSet) Prepare(*generator.Preparation) error { return nil }
+
+func (env Env) declarations() (project.PackageSource, *declarationSet, error) {
+	input := &declarationSet{roles: make(map[*ast.FuncDecl]string)}
+	var declarations []declarationInput
+	for _, source := range env.Bindings {
+		declarations = append(declarations, declarationInput{source: source, role: "bindings"})
 	}
-	pkg := &packages.Package{
-		PkgPath: "route.example", Fset: token.NewFileSet(),
-		Syntax: make([]*ast.File, 0, len(input.inputs)),
+	for _, source := range env.Handlers {
+		declarations = append(declarations, declarationInput{source: source, role: "handlers"})
 	}
-	for i, declaration := range input.inputs {
-		file, err := parseDeclaration(pkg.Fset, declarationSource{
-			filename: fmt.Sprintf("%s_%d.go", declaration.role, i+1),
-			content:  declaration.source,
-		})
+	source := project.PackageSource{FileSet: token.NewFileSet()}
+	for i, declaration := range declarations {
+		filename := fmt.Sprintf("%s_%d.go", declaration.role, i+1)
+		file, err := parseDeclaration(source.FileSet, filename, declaration.source)
 		if err != nil {
-			return err
+			return project.PackageSource{}, nil, err
 		}
-		pkg.Syntax = append(pkg.Syntax, file)
-		for _, spec := range file.Imports {
-			path, _ := strconv.Unquote(spec.Path.Value)
-			if !slices.Contains(opts.Imports, path) {
-				opts.Imports = append(opts.Imports, path)
-			}
-		}
-	}
-	input.pkg = pkg
-	return nil
-}
-
-func (input *declarationSet) Resolve(p *project.Project, selected *generator.Sources) error {
-	if err := checkDeclarations(p, input.pkg); err != nil {
-		return err
-	}
-	functions := project.PackageFunctions(input.pkg)
-	roles := make(map[*ast.FuncDecl]string, len(functions))
-	bindings, handlers := 0, 0
-	for i, file := range input.pkg.Syntax {
-		role := input.inputs[i].role
+		source.Files = append(source.Files, file)
 		for _, decl := range file.Decls {
 			if fn, ok := decl.(*ast.FuncDecl); ok {
-				roles[fn] = role
-				if role == "bindings" {
-					bindings++
-				} else {
-					handlers++
-				}
+				input.roles[fn] = declaration.role
 			}
 		}
 	}
-	selected.Bindings = slices.Grow(selected.Bindings, bindings)
-	selected.Handlers = slices.Grow(selected.Handlers, handlers)
-	for _, fn := range functions {
-		switch roles[fn.Decl] {
+	return source, input, nil
+}
+
+func (input *declarationSet) Resolve(p *project.Project) (generator.Sources, error) {
+	pkg, _ := p.LookupPackage("route.example")
+	var selected generator.Sources
+	for _, fn := range pkg.Functions() {
+		switch input.roles[fn.Decl] {
 		case "bindings":
 			selected.Bindings = append(selected.Bindings, fn)
 		case "handlers":
 			selected.Handlers = append(selected.Handlers, fn)
 		}
 	}
-	return nil
+	return selected, nil
 }
 
-func checkDeclarations(p *project.Project, pkg *packages.Package) error {
-	if p.Package(pkg.PkgPath) != nil {
-		return fmt.Errorf("additional source package %q conflicts with a loaded package", pkg.PkgPath)
+func parseDeclaration(fset *token.FileSet, filename, content string) (*ast.File, error) {
+	if _, err := parser.ParseFile(token.NewFileSet(), filename, content, parser.PackageClauseOnly); err != nil {
+		content = "package example\n" + content
 	}
-	info := &types.Info{
-		Types: make(map[ast.Expr]types.TypeAndValue), Defs: make(map[*ast.Ident]types.Object),
-		Uses: make(map[*ast.Ident]types.Object), Selections: make(map[*ast.SelectorExpr]*types.Selection),
-		Instances: make(map[*ast.Ident]types.Instance),
-	}
-	cfg := types.Config{Importer: sourceImporter(func(path string) (*types.Package, error) {
-		if path == "unsafe" {
-			return types.Unsafe, nil
-		}
-		if imported := p.Package(path); imported != nil {
-			return imported, nil
-		}
-		return nil, fmt.Errorf("package %q is not loaded", path)
-	})}
-	typed, err := cfg.Check(pkg.PkgPath, pkg.Fset, pkg.Syntax, info)
-	if err != nil {
-		return err
-	}
-	pkg.Types, pkg.TypesInfo = typed, info
-	return nil
-}
-
-type sourceImporter func(string) (*types.Package, error)
-
-func (f sourceImporter) Import(path string) (*types.Package, error) { return f(path) }
-
-func parseDeclaration(fset *token.FileSet, source declarationSource) (*ast.File, error) {
-	if _, err := parser.ParseFile(token.NewFileSet(), source.filename, source.content, parser.PackageClauseOnly); err != nil {
-		source.content = "package example\n" + source.content
-	}
-	file, err := parser.ParseFile(fset, source.filename, source.content, parser.ParseComments)
+	file, err := parser.ParseFile(fset, filename, content, parser.ParseComments)
 	if err != nil {
 		return nil, err
 	}
@@ -136,22 +76,4 @@ func parseDeclaration(fset *token.FileSet, source declarationSource) (*ast.File,
 		}
 	}
 	return file, nil
-}
-
-func declarations(content, role string) route.Option {
-	return func(cfg *generator.Config) error {
-		var input *declarationSet
-		for _, candidate := range cfg.Sources {
-			if existing, ok := candidate.(*declarationSet); ok {
-				input = existing
-				break
-			}
-		}
-		if input == nil {
-			input = &declarationSet{outputEnabled: func() bool { return hasOutputEmitter(cfg) }}
-			cfg.Sources = append(cfg.Sources, input)
-		}
-		input.inputs = append(input.inputs, declarationInput{source: content, role: role})
-		return nil
-	}
 }

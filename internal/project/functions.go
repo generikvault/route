@@ -25,41 +25,26 @@ func (f Function) String() string {
 	return fmt.Sprintf("%s at %s", f.Func.FullName(), f.Position)
 }
 
-// Exported matches exported functions and methods.
-func Exported(fn Function) bool {
-	return fn.Func.Exported()
-}
-
-// WithoutReceiver matches package-level functions.
-func WithoutReceiver(fn Function) bool {
-	return fn.Func.Signature().Recv() == nil
-}
-
-// Functions returns source declarations by import path or absolute directory.
-func (p *Project) Functions(path string) []Function {
-	return p.declarations[path]
-}
-
 // PackageFunctions returns declarations from a type-checked package, sorted by name.
 func PackageFunctions(pkg *packages.Package) []Function {
-	docs := make(map[*types.Func]string)
 	decls := make(map[*types.Func]*ast.FuncDecl)
 	for _, file := range pkg.Syntax {
 		for _, node := range file.Decls {
 			if decl, ok := node.(*ast.FuncDecl); ok {
 				if fn, ok := pkg.TypesInfo.Defs[decl.Name].(*types.Func); ok {
 					decls[fn] = decl
-					if decl.Doc != nil {
-						docs[fn] = decl.Doc.Text()
-					}
 				}
 			}
 		}
 	}
 	functions := make([]Function, 0, len(decls))
 	add := func(fn *types.Func) {
+		var doc string
+		if decl := decls[fn]; decl != nil && decl.Doc != nil {
+			doc = decl.Doc.Text()
+		}
 		functions = append(functions, Function{
-			Func: fn, Position: pkg.Fset.Position(fn.Pos()), Doc: docs[fn],
+			Func: fn, Position: pkg.Fset.Position(fn.Pos()), Doc: doc,
 			Decl: decls[fn], Info: pkg.TypesInfo, FileSet: pkg.Fset,
 		})
 	}

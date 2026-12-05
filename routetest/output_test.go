@@ -9,6 +9,7 @@ import (
 	"github.com/generikvault/route/internal/generator"
 	"github.com/generikvault/route/internal/project"
 	"github.com/generikvault/route/internal/routing"
+	"github.com/generikvault/route/openapi"
 )
 
 type emitterFunc func(*project.Project, generator.Analysis) ([]generator.Artifact, error)
@@ -17,89 +18,57 @@ func (emit emitterFunc) Emit(p *project.Project, analysis generator.Analysis) ([
 	return emit(p, analysis)
 }
 
-func TestOutputEmitterConsumesArtifacts(t *testing.T) {
-	failure := errors.New("later emitter failed")
-	for _, tt := range []struct {
-		name           string
-		additionalName string
-		emitError      error
-		wantError      string
-	}{
-		{"success", "extra.txt", nil, ""},
-		{"later error", "extra.txt", failure, failure.Error()},
-		{"duplicate filename", routing.GoFileName, nil, "duplicate generated filename"},
-		{"invalid filename", "../extra.txt", nil, "invalid generated filename"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			cfg := routing.NewConfig()
-			calls := 0
-			cfg.Emitters = []generator.Emitter{
-				emitterFunc(func(*project.Project, generator.Analysis) ([]generator.Artifact, error) {
-					calls++
-					return []generator.Artifact{{Name: routing.GoFileName, Content: []byte("package example\nfunc Handler() {}\n")}}, nil
-				}),
-				emitterFunc(func(*project.Project, generator.Analysis) ([]generator.Artifact, error) {
-					calls++
-					return []generator.Artifact{{Name: tt.additionalName}}, tt.emitError
-				}),
-			}
-			var output bytes.Buffer
-			if err := OutputGo(&output, "Handler")(&cfg); err != nil {
-				t.Fatal(err)
-			}
-			if len(cfg.Emitters) != 1 {
-				t.Fatalf("expected only the test emitter, got %d emitters", len(cfg.Emitters))
-			}
-			artifacts, err := generator.EmitAll(&project.Project{}, generator.Analysis{}, cfg.Emitters...)
-			if len(artifacts) != 0 || calls != 2 {
-				t.Fatalf("test emitter returned %d artifacts after %d calls", len(artifacts), calls)
-			}
-			if tt.wantError != "" {
-				if err == nil || !strings.Contains(err.Error(), tt.wantError) || output.Len() != 0 {
-					t.Fatalf("expected %q without output, got %v, %q", tt.wantError, err, output.String())
-				}
-			} else if err != nil || output.String() != "func Handler() {}\n" {
-				t.Fatalf("unexpected result: %v, %q", err, output.String())
-			}
-			if tt.emitError != nil && !errors.Is(err, tt.emitError) {
-				t.Fatalf("lost emitter error: %v", err)
-			}
-		})
-	}
-}
-
-func TestOutputEmitterMustFollowEmitterOptions(t *testing.T) {
-	cfg := routing.NewConfig()
+func TestOutputConsumesArtifacts(t *testing.T) {
 	var output bytes.Buffer
-	if err := OutputGo(&output)(&cfg); err != nil {
-		t.Fatal(err)
-	}
-	cfg.Emitters = append(cfg.Emitters, emitterFunc(func(*project.Project, generator.Analysis) ([]generator.Artifact, error) {
-		t.Fatal("late emitter must not run")
-		return nil, nil
-	}))
-	_, err := generator.EmitAll(&project.Project{}, generator.Analysis{}, cfg.Emitters...)
-	if err == nil || !strings.Contains(err.Error(), "output options must follow all emitter options") || output.Len() != 0 {
-		t.Fatalf("expected ordering error without output, got %v, %q", err, output.String())
+	env := Env{OutputGo: &output, GoFunctions: []string{"Handler"}}
+	err := env.output([]generator.Artifact{
+		{Name: "extra.txt", Content: []byte("unrelated")},
+		{Name: routing.GoFileName, Content: []byte("package example\nfunc Handler() {}\nfunc Other() {}\n")},
+	})
+	if err != nil || output.String() != "func Handler() {}\n" {
+		t.Fatalf("unexpected result: %v, %q", err, output.String())
 	}
 }
 
-func TestLastOutputEmitterWins(t *testing.T) {
-	cfg := routing.NewConfig()
-	calls := 0
-	cfg.Emitters = []generator.Emitter{emitterFunc(func(*project.Project, generator.Analysis) ([]generator.Artifact, error) {
-		calls++
-		return []generator.Artifact{{Name: routing.GoFileName, Content: []byte("package example\nfunc Handler() {}\n")}}, nil
-	})}
-	var first, last bytes.Buffer
-	if err := OutputGo(&first)(&cfg); err != nil {
+func TestOutputWithAdditionalEmitters(t *testing.T) {
+	failure := errors.New("later emitter failed")
+	for _, emitError := range []error{nil, failure} {
+		var output bytes.Buffer
+		called := false
+		env := Env{Handlers: []string{"func Get()"}, OutputGo: &output, GoFunctions: []string{"Handler"}}
+		err := env.Synthetic(func(cfg *generator.Config) error {
+			cfg.Emitters = append(cfg.Emitters, emitterFunc(func(*project.Project, generator.Analysis) ([]generator.Artifact, error) {
+				called = true
+				return []generator.Artifact{{Name: "extra.txt"}}, emitError
+			}))
+			return nil
+		})
+		if !called {
+			t.Fatal("additional emitter was not called")
+		}
+		if emitError != nil {
+			if !errors.Is(err, failure) || output.Len() != 0 {
+				t.Fatalf("error %v, output %q", err, output.String())
+			}
+		} else if err != nil || !strings.Contains(output.String(), "func Handler()") {
+			t.Fatalf("output %q, error %v", output.String(), err)
+		}
+	}
+}
+
+func TestOutputsCanBeCombined(t *testing.T) {
+	var code, specification bytes.Buffer
+	err := (Env{Handlers: []string{"func Get()"}, OutputGo: &code, OutputOpenAPI: &specification}).Synthetic(openapi.Enable())
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := OutputGo(&last, "Handler")(&cfg); err != nil {
-		t.Fatal(err)
+	if !strings.Contains(code.String(), "func Handler()") || !strings.Contains(specification.String(), "openapi: 3.1.0") {
+		t.Fatalf("outputs %q, %q", code.String(), specification.String())
 	}
-	artifacts, err := generator.EmitAll(&project.Project{}, generator.Analysis{}, cfg.Emitters...)
-	if err != nil || len(artifacts) != 0 || calls != 1 || first.Len() != 0 || last.String() != "func Handler() {}\n" {
-		t.Fatalf("unexpected result: %v, %d artifacts, %d calls, outputs %q and %q", err, len(artifacts), calls, first.String(), last.String())
+	code.Reset()
+	specification.Reset()
+	err = (Env{Handlers: []string{"func Get()"}, OutputGo: &code, GoFunctions: []string{"missing"}, OutputOpenAPI: &specification}).Synthetic(openapi.Enable())
+	if err == nil || code.Len() != 0 || specification.Len() != 0 {
+		t.Fatalf("render failure wrote output: %v, %q, %q", err, code.String(), specification.String())
 	}
 }

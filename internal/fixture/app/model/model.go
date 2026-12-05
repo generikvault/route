@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	other "github.com/generikvault/route/internal/fixture/other"
+	other "github.com/generikvault/route/internal/fixture/app/model/other"
 )
 
 type ID int
