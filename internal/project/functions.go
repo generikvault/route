@@ -27,42 +27,25 @@ func (f Function) String() string {
 
 // packageFunctions returns declarations from a type-checked package, sorted by name.
 func packageFunctions(pkg *packages.Package) []Function {
-	if len(pkg.Syntax) == 0 {
-		return []Function{}
-	}
-	decls := make(map[*types.Func]*ast.FuncDecl)
+	functions := []Function{}
 	for _, file := range pkg.Syntax {
 		for _, node := range file.Decls {
-			if decl, ok := node.(*ast.FuncDecl); ok {
-				if fn, ok := pkg.TypesInfo.Defs[decl.Name].(*types.Func); ok {
-					decls[fn] = decl
-				}
+			decl, ok := node.(*ast.FuncDecl)
+			if !ok || decl.Recv == nil && decl.Name.Name == "init" {
+				continue
 			}
-		}
-	}
-	functions := make([]Function, 0, len(decls))
-	add := func(fn *types.Func) {
-		var doc string
-		if decl := decls[fn]; decl != nil && decl.Doc != nil {
-			doc = decl.Doc.Text()
-		}
-		functions = append(functions, Function{
-			Func: fn, Position: pkg.Fset.Position(fn.Pos()), Doc: doc,
-			Decl: decls[fn], Info: pkg.TypesInfo, FileSet: pkg.Fset,
-		})
-	}
-	scope := pkg.Types.Scope()
-	for _, name := range scope.Names() {
-		switch obj := scope.Lookup(name).(type) {
-		case *types.Func:
-			add(obj)
-		case *types.TypeName:
-			if !obj.IsAlias() {
-				named := obj.Type().(*types.Named)
-				for method := range named.Methods() {
-					add(method)
-				}
+			fn, ok := pkg.TypesInfo.Defs[decl.Name].(*types.Func)
+			if !ok {
+				continue
 			}
+			var doc string
+			if decl.Doc != nil {
+				doc = decl.Doc.Text()
+			}
+			functions = append(functions, Function{
+				Func: fn, Position: pkg.Fset.Position(fn.Pos()), Doc: doc,
+				Decl: decl, Info: pkg.TypesInfo, FileSet: pkg.Fset,
+			})
 		}
 	}
 	slices.SortFunc(functions, func(a, b Function) int { return strings.Compare(a.Func.FullName(), b.Func.FullName()) })

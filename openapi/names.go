@@ -5,7 +5,6 @@ import (
 	"go/types"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/bmatcuk/doublestar/v4"
 	"github.com/ettle/strcase"
@@ -25,8 +24,8 @@ func newPrefixRule(pattern, prefix string) (prefixRule, error) {
 			return rule, fmt.Errorf("openapi.PackagePrefix: invalid import-path glob %q", pattern)
 		}
 	}
-	if _, err := doublestar.Match(pattern, ""); err != nil {
-		return rule, fmt.Errorf("openapi.PackagePrefix: glob %q: %w", pattern, err)
+	if !doublestar.ValidatePattern(pattern) {
+		return rule, fmt.Errorf("openapi.PackagePrefix: invalid glob %q", pattern)
 	}
 	if prefix != "" && !isSchemaName(prefix) {
 		return rule, fmt.Errorf("openapi.PackagePrefix: prefix %q must be ASCII PascalCase or empty", prefix)
@@ -35,8 +34,7 @@ func newPrefixRule(pattern, prefix string) (prefixRule, error) {
 }
 
 func (r prefixRule) matches(importPath string) bool {
-	matched, _ := doublestar.Match(r.pattern, importPath)
-	return matched
+	return doublestar.MatchUnvalidated(r.pattern, importPath)
 }
 
 func isSchemaName(name string) bool {
@@ -86,7 +84,8 @@ func (s *jsonSchemas) typeName(typ types.Type) string {
 		var name strings.Builder
 		name.WriteString("Struct")
 		for field := range typ.Fields() {
-			name.WriteString(strcase.ToGoPascal(field.Name()));name.WriteString(s.typeName(field.Type()))
+			name.WriteString(strcase.ToGoPascal(field.Name()))
+			name.WriteString(s.typeName(field.Type()))
 		}
 		return name.String()
 	default:
@@ -94,20 +93,10 @@ func (s *jsonSchemas) typeName(typ types.Type) string {
 	}
 }
 
-// joinSchemaPrefix merges the longest suffix/prefix overlap. Boundaries are
-// the start and end of a name and positions immediately before uppercase
-// letters. For example, OtherPart + PartFactory becomes OtherPartFactory,
-// while OtherPart + PartialFactory keeps both parts.
+// joinSchemaPrefix avoids repeating a complete prefix at a word boundary.
 func joinSchemaPrefix(prefix, name string) string {
-	// Earlier positions yield longer suffixes, so the first match wins.
-	for i, r := range prefix {
-		if i != 0 && !unicode.IsUpper(r) {
-			continue
-		}
-		rest, matches := strings.CutPrefix(name, prefix[i:])
-		if matches && (rest == "" || unicode.IsUpper([]rune(rest)[0])) {
-			return prefix + rest
-		}
+	if rest, found := strings.CutPrefix(name, prefix); found && (rest == "" || rest[0] >= 'A' && rest[0] <= 'Z') {
+		return name
 	}
 	return prefix + name
 }
@@ -120,7 +109,7 @@ func (s *jsonSchemas) claimName(name string, typ types.Type) error {
 		qualified := func(typ types.Type) string {
 			return types.TypeString(typ, func(pkg *types.Package) string { return pkg.Path() })
 		}
-		return fmt.Errorf("OpenAPI schema name %q collides for %s and %s; configure OpenAPIPackagePrefix to use distinct prefixes", name, qualified(previous), qualified(typ))
+		return fmt.Errorf("OpenAPI schema name %q collides for %s and %s; configure openapi.PackagePrefix to use distinct prefixes", name, qualified(previous), qualified(typ))
 	}
 	s.owners[name] = typ
 	return nil

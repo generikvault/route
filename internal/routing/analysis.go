@@ -1,10 +1,6 @@
 package routing
 
-import (
-	"slices"
-
-	"github.com/generikvault/route/internal/generator"
-)
+import "github.com/generikvault/route/internal/generator"
 
 func (plan routingPlan) analysis() generator.Analysis {
 	result := generator.Analysis{
@@ -13,16 +9,11 @@ func (plan routingPlan) analysis() generator.Analysis {
 		ServeResult: plan.serveResult,
 	}
 	for _, handler := range plan.handlers {
-		queryCount := 0
-		for _, argument := range handler.arguments {
-			queryCount += len(argument.query.fields)
-		}
 		route := generator.Route{
 			Function: handler.Function, Method: handler.method,
-			Path: slices.Clone(handler.path), Remainder: handler.remainder,
+			Path: handler.path, Remainder: handler.remainder,
 			Result:     handler.result,
-			PathParams: slices.Clone(handler.pathParams),
-			Query:      make([]generator.QueryParameter, 0, queryCount),
+			PathParams: handler.pathParams,
 		}
 		for _, argument := range handler.arguments {
 			for _, field := range argument.query.fields {
