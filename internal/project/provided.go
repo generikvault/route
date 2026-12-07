@@ -92,6 +92,6 @@ func (importer *sourceImporter) Import(path string) (*types.Package, error) {
 		return nil, fmt.Errorf("check provided package %q: %w", path, err)
 	}
 	raw := &packages.Package{PkgPath: path, Name: typed.Name(), Types: typed, TypesInfo: info, Fset: source.FileSet, Syntax: source.Files}
-	importer.p.packages[path] = &Package{raw: raw}
+	importer.p.packages[path] = &Package{raw: raw, bodyTypes: true}
 	return typed, nil
 }

@@ -71,10 +71,9 @@ type openAPISchema struct {
 }
 
 // emitDocument serializes routes and their inferred schemas as an OpenAPI 3.1 document.
-func emitDocument(name string, handlers []generator.Route, serveSource project.Function, prefixes ...prefixRule) ([]byte, error) {
+func emitDocument(name string, handlers []generator.Route, serveSource project.Function, schemas *jsonSchemas) ([]byte, error) {
 	paths := make(map[string]map[string]openAPIOperation)
 	pathNames := make(map[string][]string)
-	schemas := newJSONSchemas(prefixes...)
 	responses := make(map[string]openAPIResponse)
 	handlerResponses := make([]map[string]openAPIResponse, len(handlers))
 	for i, handler := range handlers {
@@ -138,6 +137,9 @@ func emitDocument(name string, handlers []generator.Route, serveSource project.F
 				return nil, fmt.Errorf("%s: %w", handler.Function, err)
 			}
 		}
+	}
+	if err := schemas.checkCodecContracts(); err != nil {
+		return nil, err
 	}
 	document := struct {
 		OpenAPI    string                                 `yaml:"openapi"`

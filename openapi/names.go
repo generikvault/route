@@ -106,7 +106,7 @@ func (s *jsonSchemas) claimName(key schemaKey) (name string, definitionNeeded bo
 	if !isSchemaName(base) {
 		return "", false, fmt.Errorf("OpenAPI schema name %q for %s must be ASCII PascalCase", base, key.typ)
 	}
-	if previous, exists := s.owners[base]; exists && !types.Identical(previous.typ, key.typ) {
+	if previous, exists := s.owners[base]; exists && !sameSchemaType(previous.typ, key.typ) {
 		qualified := func(typ types.Type) string {
 			return types.TypeString(typ, func(pkg *types.Package) string { return pkg.Path() })
 		}
@@ -121,9 +121,28 @@ func (s *jsonSchemas) claimName(key schemaKey) (name string, definitionNeeded bo
 			s.owners[name] = key
 			return name, true, nil
 		}
-		if previous.v2 == key.v2 && types.Identical(previous.typ, key.typ) {
+		if previous.v2 == key.v2 && sameSchemaType(previous.typ, key.typ) {
 			return name, false, nil
 		}
 		name = base + "Variant" + strconv.Itoa(variant)
 	}
+}
+
+// Model method source loaded on demand can refer to the same package-level Go
+// declaration through a second go/types package instance.
+func sameSchemaType(a, b types.Type) bool {
+	if types.Identical(a, b) {
+		return true
+	}
+	left, leftNamed := types.Unalias(a).(*types.Named)
+	right, rightNamed := types.Unalias(b).(*types.Named)
+	if !leftNamed || !rightNamed {
+		return false
+	}
+	leftObj, rightObj := left.Obj(), right.Obj()
+	if leftObj.Pkg() == nil || rightObj.Pkg() == nil ||
+		leftObj.Parent() != leftObj.Pkg().Scope() || rightObj.Parent() != rightObj.Pkg().Scope() {
+		return false
+	}
+	return types.TypeString(left, (*types.Package).Path) == types.TypeString(right, (*types.Package).Path)
 }

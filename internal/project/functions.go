@@ -25,6 +25,44 @@ func (f Function) String() string {
 	return fmt.Sprintf("%s at %s", f.Func.FullName(), f.Position)
 }
 
+// MethodSource finds a method declaration, loading dependency syntax on demand
+// without replacing the types used by the generator's routing analysis.
+func (p *Project) MethodSource(method *types.Func) (Function, error) {
+	path := method.Pkg().Path()
+	pkg := p.Package(path)
+	if pkg == nil {
+		return Function{}, nil
+	}
+	functions := pkg.Functions()
+	if !pkg.bodyTypes && p.root != "" {
+		var loaded bool
+		functions, loaded = p.methodSources[path]
+		if !loaded {
+			packagesWithSource, err := p.loadPackages(nil, packages.LoadSyntax, path)
+			if err != nil {
+				return Function{}, err
+			}
+			if err := packageErrors(packagesWithSource...); err != nil {
+				return Function{}, err
+			}
+			if len(packagesWithSource) == 1 {
+				functions = packageFunctions(packagesWithSource[0])
+			}
+			if p.methodSources == nil {
+				p.methodSources = make(map[string][]Function)
+			}
+			p.methodSources[path] = functions
+		}
+	}
+	name := method.Origin().FullName()
+	for _, function := range functions {
+		if function.Func.FullName() == name {
+			return function, nil
+		}
+	}
+	return Function{}, nil
+}
+
 // packageFunctions returns declarations from a type-checked package, sorted by name.
 func packageFunctions(pkg *packages.Package) []Function {
 	functions := []Function{}

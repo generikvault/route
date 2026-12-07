@@ -248,7 +248,7 @@ func TestGeneratedOpenAPIResponses(t *testing.T) {
 	content, err := emitDocument("test", []generator.Route{
 		{Method: "GET", Path: []string{"object"}, Result: pkg.Scope().Lookup("Object").Type()},
 		{Method: "GET", Path: []string{"empty"}},
-	}, source)
+	}, source, newJSONSchemas())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,6 +14,7 @@ import (
 type Package struct {
 	raw       *packages.Package
 	functions []Function
+	bodyTypes bool
 }
 
 // PackageSource supplies parsed files for central type checking in the shared type universe.

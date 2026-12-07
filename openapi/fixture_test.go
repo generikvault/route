@@ -67,6 +67,10 @@ func TestGeneratedOpenAPIPath(t *testing.T) {
 	if schema := put.RequestBody.Content["application/json"].Schema; schema.Type != "integer" {
 		t.Errorf("unexpected concrete JSON request schema: %+v", schema)
 	}
+	gitlab := spec.Paths["/gitlab"]["get"].Responses["200"].Content["application/json"].Schema
+	if gitlab.Type != "string" {
+		t.Errorf("unexpected schema for marshaler in an imported model package: %+v", gitlab)
+	}
 }
 
 func TestGeneratedOpenAPINestedResponse(t *testing.T) {

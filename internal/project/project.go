@@ -14,10 +14,11 @@ import (
 
 // Project contains packages loaded in one type universe.
 type Project struct {
-	dir, root   string
-	goFile      string
-	destination destination
-	packages    map[string]*Package
+	dir, root     string
+	goFile        string
+	destination   destination
+	packages      map[string]*Package
+	methodSources map[string][]Function
 }
 
 type destination struct {
@@ -135,6 +136,9 @@ func (p *Project) loadSources(paths, imports []string, overlay map[string][]byte
 	p.packages = make(map[string]*Package, 2*len(pkgs))
 	for _, raw := range pkgs {
 		p.addPackage(raw)
+		if pkg := p.Package(raw.PkgPath); pkg != nil {
+			pkg.bodyTypes = len(raw.Syntax) != 0
+		}
 	}
 	return nil
 }

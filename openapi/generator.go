@@ -40,8 +40,11 @@ type emitter struct {
 // For text, use http.Error, w.Write, io.WriteString or fmt.Fprint/Fprintf/Fprintln
 // with a non-JSON content type. Unsupported response patterns cause generation
 // errors. JSON request and response types must use the same wire format in
-// both directions. Custom JSON marshalers and unmarshalers cause generation
-// errors in either role; the opposite method need not exist. Interfaces have
+// both directions. Custom JSON methods may delegate directly to Marshal or
+// Unmarshal (or v2 MarshalEncode or UnmarshalDecode), using a concrete wire
+// type and passing the decoder input unchanged. The intermediate value
+// supplies the schema. If a type is used both ways, the two schemas must match;
+// ambiguous or unsupported methods cause generation errors. Interfaces have
 // unspecified schemas. Use [PackagePrefix] to customize schema names.
 func Enable() route.Option {
 	return func(cfg *generator.Config) error {
@@ -81,7 +84,9 @@ func PackagePrefix(pattern, prefix string) route.Option {
 }
 
 func (options *emitter) Emit(p *project.Project, analysis generator.Analysis) ([]generator.Artifact, error) {
-	content, err := emitDocument(p.ModuleName(), analysis.Routes, analysis.ServeResult, options.prefixes...)
+	schemas := newJSONSchemas(options.prefixes...)
+	schemas.methodSource = p.MethodSource
+	content, err := emitDocument(p.ModuleName(), analysis.Routes, analysis.ServeResult, schemas)
 	if err != nil {
 		return nil, fmt.Errorf("generate %s: %w", fileName, err)
 	}

@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	other "github.com/generikvault/route/internal/fixture/app/model/other"
@@ -9,6 +10,11 @@ import (
 
 type ID int
 type Gitlab string
+
+func (g Gitlab) MarshalJSON() ([]byte, error) {
+	return json.Marshal(string(g))
+}
+
 type Probe int
 type Store struct{}
 

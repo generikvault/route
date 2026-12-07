@@ -1,22 +1,28 @@
 package openapi
 
 import (
-	"fmt"
 	"go/types"
 	"reflect"
 	"slices"
 	"strings"
+
+	"github.com/generikvault/route/internal/project"
 )
 
 // jsonSchemas describes the default representations of both JSON packages.
 // Requests and responses share the same wire contract for a given JSON version.
 type jsonSchemas struct {
-	names       map[schemaKey]string
-	definitions map[string]openAPISchema
-	owners      map[string]schemaKey
-	prefixes    []prefixRule
-	v2          bool
-	err         error
+	names        map[schemaKey]string
+	definitions  map[string]openAPISchema
+	owners       map[string]schemaKey
+	prefixes     []prefixRule
+	v2           bool
+	decoding     bool
+	visited      map[schemaUse]bool
+	methodSource func(*types.Func) (project.Function, error)
+	codecs       map[schemaUse]*codecSchema
+	codecOrder   []schemaUse
+	err          error
 }
 
 type schemaKey struct {
@@ -24,10 +30,16 @@ type schemaKey struct {
 	v2  bool
 }
 
+type schemaUse struct {
+	schemaKey
+	decoding bool
+}
+
 func newJSONSchemas(prefixes ...prefixRule) *jsonSchemas {
 	return &jsonSchemas{
 		names: make(map[schemaKey]string), definitions: make(map[string]openAPISchema),
 		owners: make(map[string]schemaKey), prefixes: prefixes,
+		visited: make(map[schemaUse]bool), codecs: make(map[schemaUse]*codecSchema),
 	}
 }
 
@@ -62,10 +74,18 @@ func (s *jsonSchemas) schema(typ types.Type) openAPISchema {
 			return openAPISchema{Type: "string", Format: "date-time"}
 		}
 	}
-	if method := s.customJSONMethod(typ); method != "" {
-		s.err = fmt.Errorf("cannot infer JSON schema for %s: custom %s", typ, method)
-		return openAPISchema{}
+	encode, decode := s.customJSONMethods(typ)
+	if encode != "" || decode != "" || !s.v2 && (hasStreamingMarshaler(typ) || hasDecodeMethod(typ, "UnmarshalJSONFrom")) {
+		method := encode
+		if s.decoding {
+			method = decode
+		}
+		return s.codecSchema(typ, method)
 	}
+	return s.defaultSchema(typ)
+}
+
+func (s *jsonSchemas) defaultSchema(typ types.Type) openAPISchema {
 	if hasTextConversion(typ) {
 		return openAPISchema{Type: "string"}
 	}
@@ -73,17 +93,26 @@ func (s *jsonSchemas) schema(typ types.Type) openAPISchema {
 		// Scalars remain inline; composite definitions can refer to themselves.
 		if _, basic := named.Underlying().(*types.Basic); !basic {
 			key := schemaKey{typ: typ, v2: s.v2}
-			if name, exists := s.names[key]; exists {
-				return openAPISchema{Ref: "#/components/schemas/" + name}
+			name, exists := s.names[key]
+			var definitionNeeded bool
+			if !exists {
+				var err error
+				name, definitionNeeded, err = s.claimName(key)
+				if err != nil {
+					s.err = err
+					return openAPISchema{}
+				}
+				s.names[key] = name
 			}
-			name, definitionNeeded, err := s.claimName(key)
-			if err != nil {
-				s.err = err
-				return openAPISchema{}
-			}
-			s.names[key] = name
-			if definitionNeeded {
-				s.definitions[name] = s.schema(named.Underlying())
+			// A shared component can contain custom types. Visit its fields in
+			// each direction to check their contracts even when the name is cached.
+			use := schemaUse{schemaKey: key, decoding: s.decoding}
+			if !s.visited[use] {
+				s.visited[use] = true
+				definition := s.schema(named.Underlying())
+				if definitionNeeded {
+					s.definitions[name] = definition
+				}
 			}
 			return openAPISchema{Ref: "#/components/schemas/" + name}
 		}
@@ -145,8 +174,11 @@ func hasDecodeMethod(typ types.Type, name string) bool {
 
 func (s *jsonSchemas) isJSONByte(typ types.Type) bool {
 	basic, ok := typ.Underlying().(*types.Basic)
-	return ok && basic.Kind() == types.Uint8 && s.customJSONMethod(typ) == "" &&
-		!hasTextConversion(typ)
+	if !ok || basic.Kind() != types.Uint8 {
+		return false
+	}
+	encode, decode := s.customJSONMethods(typ)
+	return encode == "" && decode == "" && !hasTextConversion(typ)
 }
 
 func hasTextConversion(typ types.Type) bool {
@@ -154,19 +186,20 @@ func hasTextConversion(typ types.Type) bool {
 		hasDecodeMethod(typ, "UnmarshalText")
 }
 
-func (s *jsonSchemas) customJSONMethod(typ types.Type) string {
+func (s *jsonSchemas) customJSONMethods(typ types.Type) (encode, decode string) {
 	switch {
 	case s.v2 && hasStreamingMarshaler(typ):
-		return "MarshalJSONTo"
-	case s.v2 && hasDecodeMethod(typ, "UnmarshalJSONFrom"):
-		return "UnmarshalJSONFrom"
+		encode = "MarshalJSONTo"
 	case hasMarshalMethod(typ, "MarshalJSON"):
-		return "MarshalJSON"
-	case hasDecodeMethod(typ, "UnmarshalJSON"):
-		return "UnmarshalJSON"
-	default:
-		return ""
+		encode = "MarshalJSON"
 	}
+	switch {
+	case s.v2 && hasDecodeMethod(typ, "UnmarshalJSONFrom"):
+		decode = "UnmarshalJSONFrom"
+	case hasDecodeMethod(typ, "UnmarshalJSON"):
+		decode = "UnmarshalJSON"
+	}
+	return encode, decode
 }
 
 func hasStreamingMarshaler(typ types.Type) bool {

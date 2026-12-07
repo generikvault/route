@@ -100,6 +100,7 @@ func serveResponses(source project.Function, result types.Type, schemas *jsonSch
 		return nil, s.err
 	}
 	schemas.v2 = jsonPackage == "encoding/json/v2"
+	schemas.decoding = false
 	s.writer = source.Func.Signature().Params().At(0)
 	s.run = source.Func.Signature().Params().At(2)
 	active := s.block(source.Decl.Body.List, []responseState{{values: make(map[types.Object]responseValue)}})

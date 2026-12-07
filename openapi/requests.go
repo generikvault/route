@@ -30,6 +30,7 @@ func requestBody(providers []generator.ProviderBinding, schemas *jsonSchemas) (*
 			return nil, fmt.Errorf("multiple JSON body providers: %s and %s", reader, provider.Function)
 		}
 		schemas.v2 = payload.v2
+		schemas.decoding = true
 		body = &openAPIRequestBody{Content: map[string]openAPIMediaType{
 			"application/json": {Schema: schemas.schema(payload.typ)},
 		}}

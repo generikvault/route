@@ -72,7 +72,6 @@ func TestRequestBodyRejectsCustomJSONMethods(t *testing.T) {
 	}{
 		{`var input struct{ Field CustomInput }; json.NewDecoder(r.Body).Decode(&input)`, "UnmarshalJSON"},
 		{`var input CustomStreamingInput; jsonv2.UnmarshalRead(r.Body, &input)`, "UnmarshalJSONFrom"},
-		{`var input CustomOutput; json.NewDecoder(r.Body).Decode(&input)`, "MarshalJSON"},
 	} {
 		t.Run(tt.method, func(t *testing.T) {
 			source := responseTestFunction(t, tt.body)

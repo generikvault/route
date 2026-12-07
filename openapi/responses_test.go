@@ -170,7 +170,7 @@ func TestServeResultBranchResponses(t *testing.T) {
 	content, err := emitDocument("test", []generator.Route{
 		{Method: "GET", Path: []string{"one"}, Result: stringType},
 		{Method: "POST", Path: []string{"two"}, Result: types.Typ[types.Int]},
-	}, source)
+	}, source, newJSONSchemas())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,14 +278,18 @@ func TestServeResultRejectsMixedJSONPackages(t *testing.T) {
 
 func TestJSONCustomMethods(t *testing.T) {
 	source := responseTestFunction(t, `return`)
-	for _, tt := range []struct{ name, method string }{
-		{"CustomOutput", "MarshalJSON"},
-		{"StreamingJSON", "MarshalJSONTo"},
-		{"CustomInput", "UnmarshalJSON"},
-		{"CustomStreamingInput", "UnmarshalJSONFrom"},
+	for _, tt := range []struct {
+		name, method string
+		decoding     bool
+	}{
+		{"CustomOutput", "MarshalJSON", false},
+		{"StreamingJSON", "MarshalJSONTo", false},
+		{"CustomInput", "UnmarshalJSON", true},
+		{"CustomStreamingInput", "UnmarshalJSONFrom", true},
 	} {
 		schemas := newJSONSchemas()
 		schemas.v2 = true
+		schemas.decoding = tt.decoding
 		schemas.schema(source.Func.Pkg().Scope().Lookup(tt.name).Type())
 		if schemas.err == nil || !strings.Contains(schemas.err.Error(), "custom "+tt.method) {
 			t.Errorf("%s: error %v, want custom %s error", tt.name, schemas.err, tt.method)
