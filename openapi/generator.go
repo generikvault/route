@@ -14,8 +14,17 @@ type emitter struct {
 }
 
 // Enable enables generation of openapi.yaml alongside the router. The OpenAPI
-// 3.1 document includes handler GoDoc, path and query parameters, and responses
-// defined by ServeResult. Request body schemas are not documented.
+// 3.1 document includes handler GoDoc, path and query parameters, supported JSON
+// request bodies, and responses defined by ServeResult.
+//
+// For request bodies, decode directly in a bound provider. Supported forms
+// include encoding/json's NewDecoder(r.Body).Decode, encoding/json/v2's
+// UnmarshalRead or UnmarshalDecode with jsontext.NewDecoder(r.Body), and either
+// package's Unmarshal with bytes from io.ReadAll(r.Body). Use the default JSON
+// options. The schema describes the decode target; whether the body itself is
+// required is not inferred. Multiple recognized body providers or conflicting
+// decode targets cause generation errors. Other body-reading patterns are not
+// documented.
 //
 // With this option, keep ServeResult to assignments, declarations, if/else and
 // early returns. Handle run's error before using its result. Write each response
@@ -30,7 +39,9 @@ type emitter struct {
 //
 // For text, use http.Error, w.Write, io.WriteString or fmt.Fprint/Fprintf/Fprintln
 // with a non-JSON content type. Unsupported response patterns cause generation
-// errors. Interfaces and custom JSON marshalers have
+// errors. JSON request and response types must use the same wire format in
+// both directions. Custom JSON marshalers and unmarshalers cause generation
+// errors in either role; the opposite method need not exist. Interfaces have
 // unspecified schemas. Use [PackagePrefix] to customize schema names.
 func Enable() route.Option {
 	return func(cfg *generator.Config) error {

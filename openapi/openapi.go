@@ -33,7 +33,12 @@ type openAPIOperation struct {
 	Summary     string                     `yaml:"summary,omitempty"`
 	Description string                     `yaml:"description,omitempty"`
 	Parameters  []openAPIParameter         `yaml:"parameters,omitempty"`
+	RequestBody *openAPIRequestBody        `yaml:"requestBody,omitempty"`
 	Responses   map[string]openAPIResponse `yaml:"responses"`
+}
+
+type openAPIRequestBody struct {
+	Content map[string]openAPIMediaType `yaml:"content"`
 }
 
 type openAPIResponse struct {
@@ -65,7 +70,7 @@ type openAPISchema struct {
 	AnyOf                []openAPISchema          `yaml:"anyOf,omitempty"`
 }
 
-// emitDocument serializes routes and inferred response schemas as an OpenAPI 3.1 document.
+// emitDocument serializes routes and their inferred schemas as an OpenAPI 3.1 document.
 func emitDocument(name string, handlers []generator.Route, serveSource project.Function, prefixes ...prefixRule) ([]byte, error) {
 	paths := make(map[string]map[string]openAPIOperation)
 	pathNames := make(map[string][]string)
@@ -113,14 +118,23 @@ func emitDocument(name string, handlers []generator.Route, serveSource project.F
 			responses[name] = response
 			handlerResponses[i][status] = openAPIResponse{Ref: "#/components/responses/" + name}
 		}
-		if err := addOpenAPIRoute(paths, pathNames, handler, handler.Remainder != "", handlerResponses[i]); err != nil {
+	}
+	// Keep response component names stable when a request uses a different JSON version.
+	handlerBodies := make([]*openAPIRequestBody, len(handlers))
+	for i, handler := range handlers {
+		body, err := requestBody(handler.Providers, schemas)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", handler.Function, err)
+		}
+		handlerBodies[i] = body
+		if err := addOpenAPIRoute(paths, pathNames, handler, handler.Remainder != "", handlerResponses[i], body); err != nil {
 			return nil, fmt.Errorf("%s: %w", handler.Function, err)
 		}
 	}
 	// Document the empty remainder when no operation owns the base path.
 	for i, handler := range handlers {
 		if handler.Remainder != "" {
-			if err := addOpenAPIRoute(paths, pathNames, handler, false, handlerResponses[i]); err != nil {
+			if err := addOpenAPIRoute(paths, pathNames, handler, false, handlerResponses[i], handlerBodies[i]); err != nil {
 				return nil, fmt.Errorf("%s: %w", handler.Function, err)
 			}
 		}
@@ -151,7 +165,7 @@ func emitDocument(name string, handlers []generator.Route, serveSource project.F
 	return output.Bytes(), nil
 }
 
-func addOpenAPIRoute(paths map[string]map[string]openAPIOperation, pathNames map[string][]string, handler generator.Route, withRemainder bool, responses map[string]openAPIResponse) error {
+func addOpenAPIRoute(paths map[string]map[string]openAPIOperation, pathNames map[string][]string, handler generator.Route, withRemainder bool, responses map[string]openAPIResponse, body *openAPIRequestBody) error {
 	segments := slices.Clone(handler.Path)
 	parameters := slices.Clone(handler.PathParams)
 	if withRemainder {
@@ -199,8 +213,9 @@ func addOpenAPIRoute(paths map[string]map[string]openAPIOperation, pathNames map
 		return fmt.Errorf("overlapping %s routes for OpenAPI path %s", handler.Method, path)
 	}
 	op := openAPIOperation{
-		Summary:   doc.Synopsis(handler.Doc),
-		Responses: responses,
+		Summary:     doc.Synopsis(handler.Doc),
+		RequestBody: body,
+		Responses:   responses,
 	}
 	if prose := strings.TrimSpace(handler.Doc); prose != op.Summary {
 		op.Description = prose

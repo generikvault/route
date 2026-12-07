@@ -61,6 +61,6 @@ path segment, and a nil error returns HTTP 200.
 ## Packages
 
 - [`route`](https://pkg.go.dev/github.com/generikvault/route) — generate handlers and configure providers, request binding, and response handling.
-- [`openapi`](https://pkg.go.dev/github.com/generikvault/route/openapi) — optionally emit `openapi.yaml` (OpenAPI 3.1) with path and query parameters and supported responses; request bodies are not inferred.
+- [`openapi`](https://pkg.go.dev/github.com/generikvault/route/openapi) — optionally emit `openapi.yaml` (OpenAPI 3.1) with path and query parameters, inferred JSON request bodies, and supported responses.
 - [`require`](https://pkg.go.dev/github.com/generikvault/route/require) — validate provider-chain requirements at generation time.
 - [`router`](https://pkg.go.dev/github.com/generikvault/route/router) — runtime for generated code; applications do not need to import it to serve requests.

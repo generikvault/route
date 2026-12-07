@@ -18,7 +18,7 @@ type Analysis struct {
 	Plan any
 }
 
-// Route describes an HTTP operation and the values bound from its URL.
+// Route describes an HTTP operation and its resolved inputs.
 type Route struct {
 	project.Function
 	Method     string
@@ -27,6 +27,13 @@ type Route struct {
 	Remainder  string
 	Result     types.Type
 	Query      []QueryParameter
+	Providers  []ProviderBinding
+}
+
+// ProviderBinding identifies a resolved provider and its concrete value type.
+type ProviderBinding struct {
+	project.Function
+	Type types.Type
 }
 
 // PathParameter describes a variable path segment.

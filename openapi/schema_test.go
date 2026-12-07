@@ -38,8 +38,6 @@ type Outer struct {
 	Other
 	Value string
 }
-type JSON struct { Wrong int }
-func (JSON) MarshalJSON() ([]byte, error) { return nil, nil }
 type Textual struct { Wrong int }
 func (*Textual) MarshalText() ([]byte, error) { return nil, nil }
 type Generic[T any] struct { Value T }
@@ -128,6 +126,23 @@ func TestJSONV2StructDefaults(t *testing.T) {
 	}
 }
 
+func TestNamedSchemasKeepJSONVersionsSeparate(t *testing.T) {
+	typ := schemaTestPackage(t).Scope().Lookup("List").Type()
+	schemas := newJSONSchemas()
+	v1 := schemas.schema(typ)
+	schemas.v2 = true
+	v2 := schemas.schema(typ)
+	if schemas.err != nil || v1.Ref == "" || v2.Ref == "" || v1.Ref == v2.Ref {
+		t.Fatalf("v1 = %+v, v2 = %+v, error = %v; want distinct components", v1, v2, schemas.err)
+	}
+	resolve := func(ref string) openAPISchema {
+		return schemas.definitions[strings.TrimPrefix(ref, "#/components/schemas/")]
+	}
+	if v1Def, v2Def := resolve(v1.Ref), resolve(v2.Ref); len(v1Def.AnyOf) != 2 || v2Def.Type != "array" {
+		t.Fatalf("v1 = %+v, v2 = %+v; want nullable v1 and non-nullable v2", v1Def, v2Def)
+	}
+}
+
 func TestJSONResponseSchemas(t *testing.T) {
 	pkg := schemaTestPackage(t)
 	for _, tt := range []struct{ expression, want string }{
@@ -141,7 +156,6 @@ func TestJSONResponseSchemas(t *testing.T) {
 		{"[2]bool", "type: array\nitems: {type: boolean}"},
 		{"[]byte", "anyOf: [{type: string, format: byte}, {type: 'null'}]"},
 		{"map[string]int", "anyOf: [{type: object, additionalProperties: {type: integer}}, {type: 'null'}]"},
-		{"JSON", "{}"},
 		{"Textual", "type: string"},
 	} {
 		t.Run(tt.expression, func(t *testing.T) {
@@ -149,7 +163,11 @@ func TestJSONResponseSchemas(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := newJSONSchemas().schema(value.Type)
+			schemas := newJSONSchemas()
+			got := schemas.schema(value.Type)
+			if schemas.err != nil {
+				t.Fatal(schemas.err)
+			}
 			var want openAPISchema
 			if err := yaml.Unmarshal([]byte(tt.want), &want); err != nil {
 				t.Fatal(err)

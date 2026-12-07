@@ -27,13 +27,6 @@ Generated adapters already receive decoded path values and trailing segments
 via router lookups on the request. Decide whether direct argument passing is
 needed for v1.0 or whether the current runtime interface is sufficient.
 
-### OpenAPI request bodies
-
-OpenAPI already describes supported response schemas, media types, and status
-codes, as well as path and query parameters. Providers can read request bodies
-at runtime, but the spec does not describe them. Decide whether v1.0 needs a way
-to declare the request body schema, media type, and whether it is required.
-
 ### Default HTTP behavior
 
 Method misses currently return HTTP 404; HEAD needs an explicit route. Those
@@ -50,8 +43,8 @@ the new API's behavior, not for parity with `route.New`.
   `Handler() http.Handler`.
 - **Optional:** `openapi.Enable` and `openapi.PackagePrefix` configure
   `openapi.yaml` generation. It covers handler descriptions, path and query
-  parameters, and supported responses. The filename is documented, not
-  exported. `require` exposes `ProviderPrefix`, `Requirement`, `ExactlyOne`,
+  parameters, supported responses, and JSON request bodies inferred from
+  provider decoding calls. `require` exposes `ProviderPrefix`, `Requirement`, `ExactlyOne`,
   `Selector`, `Type`, `Named`, and `NamedType` for generation-time checks.
 - **Generated code and tests:** `router` stays importable by generated code
   (`Router`, `Register`, `ServeHTTP`, `PathValue`, `RemainingPath`). Applications

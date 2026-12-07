@@ -6,6 +6,27 @@ info:
 paths:
   /:
     post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                Left:
+                  type: integer
+                Nested:
+                  anyOf:
+                    - $ref: '#/components/schemas/OtherDetailInt'
+                    - type: "null"
+                Right:
+                  type: integer
+                tag:
+                  type: string
+              required:
+                - Left
+                - Nested
+                - Right
+                - tag
       responses:
         "200":
           description: OK
@@ -23,6 +44,11 @@ paths:
         "500":
           $ref: '#/components/responses/Error500'
     put:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: integer
       responses:
         "200":
           description: OK
@@ -360,6 +386,13 @@ components:
       required:
         - city
         - country
+    OtherDetailInt:
+      type: object
+      properties:
+        Value:
+          type: integer
+      required:
+        - Value
     OtherDetailModelProfile:
       type: object
       properties:

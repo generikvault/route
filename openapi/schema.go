@@ -1,6 +1,7 @@
 package openapi
 
 import (
+	"fmt"
 	"go/types"
 	"reflect"
 	"slices"
@@ -8,21 +9,25 @@ import (
 )
 
 // jsonSchemas describes the default representations of both JSON packages.
-// Custom JSON marshalers and interfaces have an unconstrained schema: their
-// wire format cannot be inferred from the underlying Go type.
+// Requests and responses share the same wire contract for a given JSON version.
 type jsonSchemas struct {
-	names       map[types.Type]string
+	names       map[schemaKey]string
 	definitions map[string]openAPISchema
-	owners      map[string]types.Type
+	owners      map[string]schemaKey
 	prefixes    []prefixRule
 	v2          bool
 	err         error
 }
 
+type schemaKey struct {
+	typ types.Type
+	v2  bool
+}
+
 func newJSONSchemas(prefixes ...prefixRule) *jsonSchemas {
 	return &jsonSchemas{
-		names: make(map[types.Type]string), definitions: make(map[string]openAPISchema),
-		owners: make(map[string]types.Type), prefixes: prefixes,
+		names: make(map[schemaKey]string), definitions: make(map[string]openAPISchema),
+		owners: make(map[string]schemaKey), prefixes: prefixes,
 	}
 }
 
@@ -57,25 +62,29 @@ func (s *jsonSchemas) schema(typ types.Type) openAPISchema {
 			return openAPISchema{Type: "string", Format: "date-time"}
 		}
 	}
-	if hasJSONMarshaler(typ) {
+	if method := s.customJSONMethod(typ); method != "" {
+		s.err = fmt.Errorf("cannot infer JSON schema for %s: custom %s", typ, method)
 		return openAPISchema{}
 	}
-	if hasTextMarshaler(typ) {
+	if hasTextConversion(typ) {
 		return openAPISchema{Type: "string"}
 	}
 	if named, ok := typ.(*types.Named); ok {
 		// Scalars remain inline; composite definitions can refer to themselves.
 		if _, basic := named.Underlying().(*types.Basic); !basic {
-			if name, exists := s.names[typ]; exists {
+			key := schemaKey{typ: typ, v2: s.v2}
+			if name, exists := s.names[key]; exists {
 				return openAPISchema{Ref: "#/components/schemas/" + name}
 			}
-			name := s.typeName(typ)
-			if err := s.claimName(name, typ); err != nil {
+			name, definitionNeeded, err := s.claimName(key)
+			if err != nil {
 				s.err = err
 				return openAPISchema{}
 			}
-			s.names[typ] = name
-			s.definitions[name] = s.schema(named.Underlying())
+			s.names[key] = name
+			if definitionNeeded {
+				s.definitions[name] = s.schema(named.Underlying())
+			}
 			return openAPISchema{Ref: "#/components/schemas/" + name}
 		}
 	}
@@ -90,13 +99,13 @@ func (s *jsonSchemas) schema(typ types.Type) openAPISchema {
 			return scalarSchema(typ.Kind())
 		}
 	case *types.Slice:
-		if isJSONByte(typ.Elem()) {
+		if s.isJSONByte(typ.Elem()) {
 			return s.nullableSchema(typ, openAPISchema{Type: "string", Format: "byte"})
 		}
 		item := s.schema(typ.Elem())
 		return s.nullableSchema(typ, openAPISchema{Type: "array", Items: &item})
 	case *types.Array:
-		if s.v2 && isJSONByte(typ.Elem()) {
+		if s.v2 && s.isJSONByte(typ.Elem()) {
 			return openAPISchema{Type: "string", Format: "byte"}
 		}
 		item := s.schema(typ.Elem())
@@ -110,20 +119,57 @@ func (s *jsonSchemas) schema(typ types.Type) openAPISchema {
 	return openAPISchema{}
 }
 
-func isJSONByte(typ types.Type) bool {
-	basic, ok := typ.Underlying().(*types.Basic)
-	return ok && basic.Kind() == types.Uint8 && !hasJSONMarshaler(typ) &&
-		!hasTextMarshaler(typ)
-}
-
-func hasTextMarshaler(typ types.Type) bool {
-	return hasMarshalMethod(typ, "MarshalText") || hasMarshalMethod(typ, "AppendText")
-}
-
-func hasJSONMarshaler(typ types.Type) bool {
-	if hasMarshalMethod(typ, "MarshalJSON") {
-		return true
+func hasDecodeMethod(typ types.Type, name string) bool {
+	object, _, _ := types.LookupFieldOrMethod(typ, true, nil, name)
+	method, ok := object.(*types.Func)
+	if !ok {
+		return false
 	}
+	sig := method.Signature()
+	if sig.Variadic() || sig.Params().Len() != 1 || sig.Results().Len() != 1 ||
+		!types.Identical(sig.Results().At(0).Type(), errorType) {
+		return false
+	}
+	param := sig.Params().At(0).Type()
+	if name != "UnmarshalJSONFrom" {
+		return types.Identical(param, types.NewSlice(types.Typ[types.Byte]))
+	}
+	pointer, ok := types.Unalias(param).(*types.Pointer)
+	if !ok {
+		return false
+	}
+	named, ok := types.Unalias(pointer.Elem()).(*types.Named)
+	return ok && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == "encoding/json/jsontext" &&
+		named.Obj().Name() == "Decoder"
+}
+
+func (s *jsonSchemas) isJSONByte(typ types.Type) bool {
+	basic, ok := typ.Underlying().(*types.Basic)
+	return ok && basic.Kind() == types.Uint8 && s.customJSONMethod(typ) == "" &&
+		!hasTextConversion(typ)
+}
+
+func hasTextConversion(typ types.Type) bool {
+	return hasMarshalMethod(typ, "MarshalText") || hasMarshalMethod(typ, "AppendText") ||
+		hasDecodeMethod(typ, "UnmarshalText")
+}
+
+func (s *jsonSchemas) customJSONMethod(typ types.Type) string {
+	switch {
+	case s.v2 && hasStreamingMarshaler(typ):
+		return "MarshalJSONTo"
+	case s.v2 && hasDecodeMethod(typ, "UnmarshalJSONFrom"):
+		return "UnmarshalJSONFrom"
+	case hasMarshalMethod(typ, "MarshalJSON"):
+		return "MarshalJSON"
+	case hasDecodeMethod(typ, "UnmarshalJSON"):
+		return "UnmarshalJSON"
+	default:
+		return ""
+	}
+}
+
+func hasStreamingMarshaler(typ types.Type) bool {
 	obj, _, _ := types.LookupFieldOrMethod(typ, true, nil, "MarshalJSONTo")
 	method, ok := obj.(*types.Func)
 	if !ok {
@@ -203,7 +249,7 @@ func (s *jsonSchemas) structSchema(typ *types.Struct) openAPISchema {
 				name = field.Name()
 			}
 			omitEmpty := slices.Contains(parts[1:], "omitempty")
-			if s.v2 && omitEmpty && !hasJSONMarshaler(field.Type()) && !hasTextMarshaler(field.Type()) {
+			if s.v2 && omitEmpty && !hasTextConversion(field.Type()) {
 				if basic, ok := field.Type().Underlying().(*types.Basic); ok && basic.Info()&(types.IsBoolean|types.IsInteger|types.IsFloat) != 0 {
 					omitEmpty = false // JSON false and zero are not empty in v2.
 				}

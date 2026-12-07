@@ -47,6 +47,26 @@ func TestGeneratedOpenAPIPath(t *testing.T) {
 			t.Errorf("unexpected JSON v2 file response: %+v", schema)
 		}
 	}
+	if op.RequestBody != nil || base.RequestBody != nil {
+		t.Fatal("providers that do not decode the body must not add requestBody")
+	}
+	post := spec.Paths["/"]["post"]
+	put := spec.Paths["/"]["put"]
+	if post.RequestBody == nil || put.RequestBody == nil {
+		t.Fatal("expected JSON request bodies for POST and PUT")
+	}
+	payload := post.RequestBody.Content["application/json"].Schema
+	if payload.Type != "object" || payload.Properties["Left"].Type != "integer" ||
+		payload.Properties["tag"].Type != "string" || strings.Join(payload.Required, ",") != "Left,Nested,Right,tag" {
+		t.Errorf("unexpected generic JSON request schema: %+v", payload)
+	}
+	if alternatives := payload.Properties["Nested"].AnyOf; len(alternatives) != 2 ||
+		alternatives[0].Ref != "#/components/schemas/OtherDetailInt" {
+		t.Errorf("unexpected nested request component: %+v", alternatives)
+	}
+	if schema := put.RequestBody.Content["application/json"].Schema; schema.Type != "integer" {
+		t.Errorf("unexpected concrete JSON request schema: %+v", schema)
+	}
 }
 
 func TestGeneratedOpenAPINestedResponse(t *testing.T) {

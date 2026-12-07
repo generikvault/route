@@ -21,6 +21,12 @@ import ("net/http"; "encoding/json"; jsonv2 "encoding/json/v2"; "encoding/json/j
 type Problem struct { Message string ` + "`json:\"message\"`" + ` }
 type StreamingJSON struct { Wrong int }
 func (StreamingJSON) MarshalJSONTo(*jsontext.Encoder) error { return nil }
+type CustomOutput struct { Wrong int }
+func (CustomOutput) MarshalJSON() ([]byte, error) { return nil, nil }
+type CustomInput struct { Wrong int }
+func (*CustomInput) UnmarshalJSON([]byte) error { return nil }
+type CustomStreamingInput struct { Wrong int }
+func (*CustomStreamingInput) UnmarshalJSONFrom(*jsontext.Decoder) error { return nil }
 type AppendedText struct { Wrong int }
 func (AppendedText) AppendText(b []byte) ([]byte, error) { return b, nil }
 func custom(http.ResponseWriter) {}
@@ -270,14 +276,25 @@ func TestServeResultRejectsMixedJSONPackages(t *testing.T) {
 	}
 }
 
-func TestJSONV2CustomMarshalers(t *testing.T) {
+func TestJSONCustomMethods(t *testing.T) {
 	source := responseTestFunction(t, `return`)
-	for _, tt := range []struct{ name, want string }{{"StreamingJSON", ""}, {"AppendedText", "string"}} {
+	for _, tt := range []struct{ name, method string }{
+		{"CustomOutput", "MarshalJSON"},
+		{"StreamingJSON", "MarshalJSONTo"},
+		{"CustomInput", "UnmarshalJSON"},
+		{"CustomStreamingInput", "UnmarshalJSONFrom"},
+	} {
 		schemas := newJSONSchemas()
 		schemas.v2 = true
-		schema := schemas.schema(source.Func.Pkg().Scope().Lookup(tt.name).Type())
-		if schema.Type != tt.want || schema.Ref != "" || len(schema.Properties) != 0 {
-			t.Errorf("%s: unexpected schema %+v", tt.name, schema)
+		schemas.schema(source.Func.Pkg().Scope().Lookup(tt.name).Type())
+		if schemas.err == nil || !strings.Contains(schemas.err.Error(), "custom "+tt.method) {
+			t.Errorf("%s: error %v, want custom %s error", tt.name, schemas.err, tt.method)
 		}
+	}
+	schemas := newJSONSchemas()
+	schemas.v2 = true
+	schema := schemas.schema(source.Func.Pkg().Scope().Lookup("AppendedText").Type())
+	if schemas.err != nil || schema.Type != "string" || schema.Ref != "" {
+		t.Errorf("AppendText-only schema = %+v, error = %v; want string", schema, schemas.err)
 	}
 }

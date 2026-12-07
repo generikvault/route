@@ -101,16 +101,29 @@ func joinSchemaPrefix(prefix, name string) string {
 	return prefix + name
 }
 
-func (s *jsonSchemas) claimName(name string, typ types.Type) error {
-	if !isSchemaName(name) {
-		return fmt.Errorf("OpenAPI schema name %q for %s must be ASCII PascalCase", name, typ)
+func (s *jsonSchemas) claimName(key schemaKey) (name string, definitionNeeded bool, err error) {
+	base := s.typeName(key.typ)
+	if !isSchemaName(base) {
+		return "", false, fmt.Errorf("OpenAPI schema name %q for %s must be ASCII PascalCase", base, key.typ)
 	}
-	if previous, exists := s.owners[name]; exists && !types.Identical(previous, typ) {
+	if previous, exists := s.owners[base]; exists && !types.Identical(previous.typ, key.typ) {
 		qualified := func(typ types.Type) string {
 			return types.TypeString(typ, func(pkg *types.Package) string { return pkg.Path() })
 		}
-		return fmt.Errorf("OpenAPI schema name %q collides for %s and %s; configure openapi.PackagePrefix to use distinct prefixes", name, qualified(previous), qualified(typ))
+		return "", false, fmt.Errorf("OpenAPI schema name %q collides for %s and %s; configure openapi.PackagePrefix to use distinct prefixes", base, qualified(previous.typ), qualified(key.typ))
 	}
-	s.owners[name] = typ
-	return nil
+	// If both JSON versions use this type, reserve a separate component for
+	// each variant; their wire representations are not necessarily identical.
+	name = base
+	for variant := 2; ; variant++ {
+		previous, exists := s.owners[name]
+		if !exists {
+			s.owners[name] = key
+			return name, true, nil
+		}
+		if previous.v2 == key.v2 && types.Identical(previous.typ, key.typ) {
+			return name, false, nil
+		}
+		name = base + "Variant" + strconv.Itoa(variant)
+	}
 }
