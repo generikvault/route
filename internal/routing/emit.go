@@ -50,7 +50,7 @@ func emitRoutes(file *generate.File, plan routingPlan) ([]byte, error) {
 	factory.Return(router)
 	file.AST.Decls = append([]ast.Decl{&ast.FuncDecl{
 		Name: ast.NewIdent("Handler"),
-		Type: functionType(nil, field(nil, &ast.StarExpr{X: routerType})),
+		Type: functionType(nil, field(nil, packageMember(file, "net/http", "http", "Handler"))),
 		Body: factory.AST(),
 	}}, file.AST.Decls...)
 	return file.Format(generatorName)

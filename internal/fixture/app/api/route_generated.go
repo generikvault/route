@@ -15,7 +15,7 @@ import (
 	"strconv"
 )
 
-func Handler() *router.Router {
+func Handler() http.Handler {
 	routes := &router.Router{}
 	routes.Register("GET", []string{"database", ""}, false, http.HandlerFunc(serveGetDependencies))
 	routes.Register("GET", []string{"files", "index"}, false, http.HandlerFunc(serveGetFileIndex))

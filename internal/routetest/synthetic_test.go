@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/generikvault/route"
-	"github.com/generikvault/route/routetest"
+	"github.com/generikvault/route/internal/routetest"
 )
 
 func TestEnvWithoutModuleOrGoCommand(t *testing.T) {

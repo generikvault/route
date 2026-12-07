@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/generikvault/route"
-	"github.com/generikvault/route/routetest"
+	"github.com/generikvault/route/internal/routetest"
 )
 
 func TestGenerateDiagnostics(t *testing.T) {

@@ -1,3 +1,4 @@
+// Package route generates HTTP routing and argument binding code for Go handlers.
 package route
 
 import (
@@ -8,7 +9,8 @@ import (
 	"github.com/generikvault/route/internal/source"
 )
 
-// Option configures [Generate].
+// Option configures [Generate]. Use the option constructors in this package or
+// in github.com/generikvault/route/openapi and github.com/generikvault/route/require.
 type Option func(*generator.Config) error
 
 // Bindings selects packages containing value providers and ServeResult.
@@ -124,8 +126,8 @@ func QueryByName(name string) Option {
 
 // Generate writes route_generated.go into the current directory's Go package.
 // Select at least one handler package with [Handlers] and add [Bindings] for
-// argument providers and ServeResult. The generated Handler function returns
-// a router ready to serve HTTP requests.
+// argument providers and ServeResult. The generated Handler function takes no
+// arguments and returns a ready-to-serve net/http.Handler.
 //
 // Call Generate from a go:generate command run in the destination package.
 func Generate(options ...Option) error {

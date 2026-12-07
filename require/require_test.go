@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/generikvault/route"
+	"github.com/generikvault/route/internal/routetest"
 	"github.com/generikvault/route/require"
-	"github.com/generikvault/route/routetest"
 )
 
 func TestInvalidRequirements(t *testing.T) {

@@ -4,7 +4,7 @@ import (
 	"os"
 
 	"github.com/generikvault/route"
-	"github.com/generikvault/route/routetest"
+	"github.com/generikvault/route/internal/routetest"
 )
 
 func ExampleFixed() {
@@ -26,7 +26,7 @@ func GetStatus(probeAPI, v1 route.Fixed)
 		panic(err)
 	}
 	// Output:
-	// func Handler() *router.Router {
+	// func Handler() http.Handler {
 	// 	routes := &router.Router{}
 	// 	routes.Register("GET", []string{"probe-api", "v1"}, false, http.HandlerFunc(serveGetStatus))
 	// 	return routes
@@ -143,7 +143,7 @@ func Get(api API, files []string)
 		panic(err)
 	}
 	// Output:
-	// func Handler() *router.Router {
+	// func Handler() http.Handler {
 	// 	routes := &router.Router{}
 	// 	routes.Register("GET", []string{"api", "v1", "files"}, true, http.HandlerFunc(serveGet))
 	// 	return routes

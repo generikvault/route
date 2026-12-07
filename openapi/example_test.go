@@ -4,8 +4,8 @@ import (
 	"os"
 
 	"github.com/generikvault/route"
+	"github.com/generikvault/route/internal/routetest"
 	"github.com/generikvault/route/openapi"
-	"github.com/generikvault/route/routetest"
 )
 
 // handler documentation and query declarations become OpenAPI documentation.

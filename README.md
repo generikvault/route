@@ -1,12 +1,14 @@
 # route
 
-`route.Generate` builds an HTTP router from Go handlers and providers.
-The generated package exposes `Handler() *router.Router` and calls the
-application functions directly.
+Write ordinary Go handlers instead of hand-writing HTTP registration and
+argument parsing. `route.Generate` turns handlers and providers into Go code
+that binds request inputs and calls your functions directly.
 
 ## Quick start
 
-Create a handler in `internal/handlers/news.go`:
+In a Go module, run `go get github.com/generikvault/route`.
+
+Create a handler in `pkg/handlers/news.go`:
 
 ```go
 package handlers
@@ -38,16 +40,27 @@ func main() {
 }
 ```
 
-Add `internal/generated/generated.go`:
+Add `pkg/routes/generated.go`:
 
 ```go
-package generated
+package routes
 
 //go:generate go run ../../cmd/generate-route/main.go
 ```
 
-Run `go generate ./internal/generated` and install `generated.Handler()` as
-your HTTP handler. `POST /news-id/42` now calls `PostNews(42)`.
+Run `go generate ./pkg/routes` and use `routes.Handler()` like any
+other `http.Handler`:
 
-See the [GoDoc](https://pkg.go.dev/github.com/generikvault/route) for providers,
-path definitions, query binding, response handling, and OpenAPI generation.
+```go
+log.Fatal(http.ListenAndServe(":8080", routes.Handler()))
+```
+
+`POST /news-id/42` calls `PostNews(42)`; the default `int` provider parses the
+path segment, and a nil error returns HTTP 200.
+
+## Packages
+
+- [`route`](https://pkg.go.dev/github.com/generikvault/route) — generate handlers and configure providers, request binding, and response handling.
+- [`openapi`](https://pkg.go.dev/github.com/generikvault/route/openapi) — optionally emit `openapi.yaml` (OpenAPI 3.1) with path and query parameters and supported responses; request bodies are not inferred.
+- [`require`](https://pkg.go.dev/github.com/generikvault/route/require) — validate provider-chain requirements at generation time.
+- [`router`](https://pkg.go.dev/github.com/generikvault/route/router) — runtime for generated code; applications do not need to import it to serve requests.

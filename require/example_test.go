@@ -5,8 +5,8 @@ import (
 	"os"
 
 	"github.com/generikvault/route"
+	"github.com/generikvault/route/internal/routetest"
 	"github.com/generikvault/route/require"
-	"github.com/generikvault/route/routetest"
 )
 
 // A dependency can fulfill a prefix requirement even when it is absent from

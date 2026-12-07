@@ -72,7 +72,7 @@ func PackagePrefix(pattern, prefix string) route.Option {
 func (options *emitter) Emit(p *project.Project, analysis generator.Analysis) ([]generator.Artifact, error) {
 	content, err := emitDocument(p.ModuleName(), analysis.Routes, analysis.ServeResult, options.prefixes...)
 	if err != nil {
-		return nil, fmt.Errorf("generate %s: %w", FileName, err)
+		return nil, fmt.Errorf("generate %s: %w", fileName, err)
 	}
-	return []generator.Artifact{{Name: FileName, Content: content, Header: generatedHeader}}, nil
+	return []generator.Artifact{{Name: fileName, Content: content, Header: generatedHeader}}, nil
 }

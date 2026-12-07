@@ -1,7 +1,7 @@
 package generated
 
-import "github.com/generikvault/route/router"
+import "net/http"
 
 //go:generate go run ../../generate.go app
 
-var _ func() *router.Router = Handler
+var _ func() http.Handler = Handler

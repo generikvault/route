@@ -8,7 +8,7 @@ import (
 	"net/http"
 )
 
-func Handler() *router.Router {
+func Handler() http.Handler {
 	routes := &router.Router{}
 	routes.Register("GET", []string{"external", "", "check"}, false, http.HandlerFunc(serveGetExternal))
 	routes.Register("GET", []string{"status", "id", "", "count", "", "enabled", "", "ratio", ""}, false, http.HandlerFunc(serveGetStatus))

@@ -13,7 +13,6 @@ import (
 
 	"github.com/generikvault/route/internal/generator"
 	"github.com/generikvault/route/internal/routing"
-	"github.com/generikvault/route/openapi"
 )
 
 func selectGo(goSource []byte, functions []string) ([]byte, error) {
@@ -62,7 +61,7 @@ func (env Env) output(artifacts []generator.Artifact) error {
 		switch artifact.Name {
 		case routing.GoFileName:
 			goSource = artifact.Content
-		case openapi.FileName:
+		case "openapi.yaml":
 			specification = artifact.Content
 		}
 	}

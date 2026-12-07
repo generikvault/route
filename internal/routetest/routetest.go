@@ -1,4 +1,5 @@
-// Package routetest supplies in-memory environments for generation tests and examples.
+// Package routetest supplies in-memory environments for the project's generation tests and examples.
+// It checks generator output, not the behavior of a running HTTP handler.
 package routetest
 
 import "io"
@@ -12,8 +13,9 @@ type Env struct {
 	// Pass route.Handlers and route.Bindings to Synthetic to select package roles.
 	// The same package can be selected for both roles.
 	Packages map[string]string
-	// OutputGo receives generated Go, optionally restricted to GoFunctions.
-	OutputGo    io.Writer
+	// OutputGo receives generated Go.
+	OutputGo io.Writer
+	// GoFunctions restricts OutputGo to the named functions when non-empty.
 	GoFunctions []string
 	// OutputOpenAPI receives the specification when OpenAPI generation is enabled.
 	// Both outputs may be configured. Generation errors leave them untouched.

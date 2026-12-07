@@ -1,4 +1,6 @@
-// Package router dispatches HTTP requests to generated route adapters.
+// Package router provides the runtime used by generated route adapters.
+// Applications can use the generated Handler as an http.Handler without
+// importing this package.
 package router
 
 import (
@@ -92,6 +94,7 @@ func (n *node) match(path, variables []string) matched {
 type matchKey struct{}
 
 // PathValue returns the decoded variable with the given zero-based index.
+// It panics if the request has no matching variable at that index.
 func PathValue(r *http.Request, index int) string {
 	values, _ := r.Context().Value(matchKey{}).(matched)
 	return values.variables[index]
