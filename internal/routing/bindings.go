@@ -40,6 +40,9 @@ func planBindings(declarations []project.Function, source routingTypes) (binding
 		if !decl.Func.Exported() || decl.Func.Signature().Recv() != nil {
 			continue
 		}
+		if decl.Func.Name() == "HandlerArgument" && decl.Func.Pkg().Path() == routePackage {
+			continue
+		}
 		switch decl.Func.Name() {
 		case "ServeResult":
 			if serveResult.Func != nil {

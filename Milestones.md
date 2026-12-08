@@ -14,13 +14,6 @@ The package review has narrowed the API (see below). Finish the freeze once the
 open behavior and feature decisions are made; check that each remaining export
 serves applications or generated code.
 
-### Caller-owned dependencies
-
-The generated `Handler()` takes no arguments; providers supply dependencies.
-Decide whether v1.0 also needs typed constructor arguments for values the
-caller already owns, such as a service instance. If so, define how callers
-declare them and how handlers and providers receive them.
-
 ### Path values in generated adapters
 
 Generated adapters already receive decoded path values and trailing segments
@@ -37,10 +30,15 @@ the new API's behavior, not for parity with `route.New`.
 
 ## API decisions already made
 
-- **Core:** `route` exposes `Generate`, `Option`, `Handlers`, `Bindings`,
-  `QueryByName`, and the default path bindings (`Fixed`, `ProvideFixed`,
-  `String`, `Int`, `Bool`, `Float64`). Applications mount the generated
-  `Handler() http.Handler`.
+- **Core:** Applications mount the generated `Handler(...) http.Handler`.
+  `route` exposes `Generate`, `Option`, `Handlers`, `Bindings`,
+  `HandlerArgument`, `QueryByName`, and the default path bindings (`Fixed`,
+  `ProvideFixed`, `String`, `Int`, `Bool`, `Float64`).
+- **Caller-owned dependencies:** Each `route.HandlerArgument[T]()` adds one
+  typed constructor parameter in option order. Its value satisfies every
+  matching handler parameter, receiver, and provider dependency without
+  contributing a path segment. With no options, `Handler()` still takes no
+  arguments.
 - **Optional:** `openapi.Enable` and `openapi.PackagePrefix` configure
   `openapi.yaml` generation. It covers handler descriptions, path and query
   parameters, supported responses, and JSON request bodies inferred from

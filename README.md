@@ -33,7 +33,7 @@ import (
 func main() {
     if err := route.Generate(
         route.Bindings("github.com/generikvault/route"),
-        route.Handlers("./internal/handlers/**"),
+        route.Handlers("./pkg/handlers/**"),
     ); err != nil {
         log.Fatal(err)
     }

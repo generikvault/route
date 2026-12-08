@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 	"strconv"
 
 	"github.com/generikvault/route/internal/generate"
@@ -31,15 +32,36 @@ func (*Compiler) Emit(p *project.Project, analysis generator.Analysis) ([]genera
 func emitRoutes(file *generate.File, plan routingPlan) ([]byte, error) {
 	routerType := packageMember(file, routerPackage, "router", "Router")
 	factory := file.NewBlock()
+	var params []*ast.Field
+	var constructor []ast.Expr
+	for _, argument := range plan.constructor {
+		typ, err := file.Type(argument.typ)
+		if err != nil {
+			return nil, fmt.Errorf("HandlerArgument for type %s: %w", argument.runtimeType, err)
+		}
+		name := factory.Name("dependency")
+		params = append(params, field(name, typ))
+		constructor = append(constructor, name)
+	}
 	router := factory.Define("routes", &ast.UnaryExpr{Op: token.AND, X: &ast.CompositeLit{Type: routerType}})
 	for _, handler := range plan.handlers {
-		name := ast.NewIdent(file.Name("serve" + handler.Func.Name()))
-		adapter, err := emitAdapter(file, plan, handler, name)
-		if err != nil {
+		var adapter ast.Expr
+		signature := functionType(nil)
+		var body *generate.Block
+		if slices.ContainsFunc(handler.bindings, func(binding argumentPlan) bool {
+			return binding.kind == bindHandlerArgument
+		}) {
+			adapter, body = factory.FuncLit(signature)
+		} else {
+			name := ast.NewIdent(file.Name("serve" + handler.Func.Name()))
+			body = file.NewBlock()
+			file.AST.Decls = append(file.AST.Decls, &ast.FuncDecl{Name: name, Type: signature, Body: body.AST()})
+			adapter = name
+		}
+		if err := emitAdapter(file, plan, handler, constructor, signature, body); err != nil {
 			return nil, fmt.Errorf("%s: %w", handler.Function, err)
 		}
-		file.AST.Decls = append(file.AST.Decls, adapter)
-		adapterHandler := invoke(packageMember(file, "net/http", "http", "HandlerFunc"), name)
+		adapterHandler := invoke(packageMember(file, "net/http", "http", "HandlerFunc"), adapter)
 		path := &ast.CompositeLit{Type: &ast.ArrayType{Elt: ast.NewIdent("string")}}
 		for _, segment := range handler.path {
 			path.Elts = append(path.Elts, literal(segment))
@@ -50,7 +72,7 @@ func emitRoutes(file *generate.File, plan routingPlan) ([]byte, error) {
 	factory.Return(router)
 	file.AST.Decls = append([]ast.Decl{&ast.FuncDecl{
 		Name: ast.NewIdent("Handler"),
-		Type: functionType(nil, field(nil, packageMember(file, "net/http", "http", "Handler"))),
+		Type: functionType(params, field(nil, packageMember(file, "net/http", "http", "Handler"))),
 		Body: factory.AST(),
 	}}, file.AST.Decls...)
 	return file.Format(generatorName)
@@ -62,17 +84,22 @@ type adapterEmitter struct {
 	request       *ast.Ident
 	response      *ast.Ident
 	values        []ast.Expr
+	constructor   []ast.Expr
 	returnsResult bool
 }
 
-func emitAdapter(file *generate.File, plan routingPlan, handler handlerPlan, name *ast.Ident) (*ast.FuncDecl, error) {
-	body := file.NewBlock()
+func emitAdapter(file *generate.File, plan routingPlan, handler handlerPlan, constructor []ast.Expr, signature *ast.FuncType, body *generate.Block) error {
 	w := body.Name("w")
 	e := adapterEmitter{
 		file: file, handler: handler,
 		request:       body.Name("r"),
 		values:        make([]ast.Expr, len(handler.bindings)),
+		constructor:   constructor,
 		returnsResult: plan.serveResult.Func != nil,
+	}
+	signature.Params.List = []*ast.Field{
+		field(w, packageMember(file, "net/http", "http", "ResponseWriter")),
+		field(e.request, &ast.StarExpr{X: packageMember(file, "net/http", "http", "Request")}),
 	}
 	var results []*ast.Field
 	if e.returnsResult {
@@ -81,7 +108,7 @@ func emitAdapter(file *generate.File, plan routingPlan, handler handlerPlan, nam
 	results = append(results, field(nil, ast.NewIdent("error")))
 	run, work := body.FuncLit(functionType(nil, results...))
 	if err := e.bind(work, 0); err != nil {
-		return nil, err
+		return err
 	}
 	if e.returnsResult {
 		body.Call(invoke(file.Symbol(plan.serveResult.Func), w, e.request, run))
@@ -90,14 +117,7 @@ func emitAdapter(file *generate.File, plan routingPlan, handler handlerPlan, nam
 		workFailure.Call(invoke(packageMember(file, "net/http", "http", "Error"), w, invoke(member(workErr, "Error")),
 			packageMember(file, "net/http", "http", "StatusInternalServerError")))
 	}
-	return &ast.FuncDecl{
-		Name: name,
-		Type: functionType([]*ast.Field{
-			field(w, packageMember(file, "net/http", "http", "ResponseWriter")),
-			field(e.request, &ast.StarExpr{X: packageMember(file, "net/http", "http", "Request")}),
-		}),
-		Body: body.AST(),
-	}, nil
+	return nil
 }
 
 func (e *adapterEmitter) context() ast.Expr {
@@ -120,6 +140,8 @@ func (e *adapterEmitter) bind(body *generate.Block, index int) error {
 			e.values[index] = e.context()
 		case bindRequest:
 			e.values[index] = e.request
+		case bindHandlerArgument:
+			e.values[index] = e.constructor[arg.constructorIndex]
 		case bindQuery:
 			value, err := e.emitQuery(body, arg.name, arg.query)
 			if err != nil {

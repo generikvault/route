@@ -29,17 +29,19 @@ const (
 	bindRemainingPath
 	bindQuery
 	bindCallback
+	bindHandlerArgument
 )
 
 type argumentPlan struct {
-	index     int
-	kind      bindingKind
-	name      string
-	typ       types.Type
-	getter    getterPlan
-	variables map[int]int
-	inputs    map[int]int
-	query     queryPlan
+	index            int
+	kind             bindingKind
+	name             string
+	typ              types.Type
+	getter           getterPlan
+	variables        map[int]int
+	inputs           map[int]int
+	query            queryPlan
+	constructorIndex int
 }
 
 type handlerPlan struct {
@@ -58,6 +60,22 @@ type handlerPlan struct {
 type routingPlan struct {
 	handlers    []handlerPlan
 	serveResult project.Function
+	constructor []handlerArgument
+}
+
+type handlerArgument struct {
+	runtimeType reflect.Type
+	typ         types.Type
+}
+
+func matchHandlerArgument(arguments []handlerArgument, typ types.Type) int {
+	index := slices.IndexFunc(arguments, func(argument handlerArgument) bool {
+		return matchesRuntimeType(typ, argument.runtimeType)
+	})
+	if index >= 0 && arguments[index].typ == nil {
+		arguments[index].typ = typ
+	}
+	return index
 }
 
 var (
@@ -80,6 +98,10 @@ func planHandlers(declarations []project.Function, source routingTypes, bindings
 	plan := routingPlan{
 		handlers:    make([]handlerPlan, 0, len(declarations)),
 		serveResult: bindings.serveResult,
+		constructor: make([]handlerArgument, len(cfg.handlerArguments)),
+	}
+	for i, typ := range cfg.handlerArguments {
+		plan.constructor[i].runtimeType = typ
 	}
 	paths := make(map[string]project.Function, len(declarations))
 	used := make(map[string]bool, len(cfg.queryNames))
@@ -91,7 +113,7 @@ func planHandlers(declarations []project.Function, source routingTypes, bindings
 		if method == "" {
 			continue
 		}
-		handler, err := planHandler(decl, method, source, bindings.getters, cfg, used)
+		handler, err := planHandler(decl, method, source, bindings.getters, cfg, used, plan.constructor)
 		if err != nil {
 			return plan, err
 		}
@@ -119,6 +141,11 @@ func planHandlers(declarations []project.Function, source routingTypes, bindings
 	}
 	if len(plan.handlers) == 0 {
 		return plan, fmt.Errorf("no exported HTTP-prefixed handlers found in the resolved sources")
+	}
+	for _, argument := range plan.constructor {
+		if argument.typ == nil {
+			return plan, fmt.Errorf("HandlerArgument for type %s did not match a handler argument, receiver, or provider dependency", argument.runtimeType)
+		}
 	}
 	var unused []string
 	for name := range cfg.queryNames {
@@ -149,7 +176,7 @@ func httpMethod(name string) string {
 	return ""
 }
 
-func planHandler(decl project.Function, method string, source routingTypes, getters []getterPlan, cfg *Compiler, used map[string]bool) (handlerPlan, error) {
+func planHandler(decl project.Function, method string, source routingTypes, getters []getterPlan, cfg *Compiler, used map[string]bool, constructor []handlerArgument) (handlerPlan, error) {
 	handler := handlerPlan{Function: decl, method: method, arguments: make([]argumentPlan, 0, decl.Func.Signature().Params().Len()+1)}
 	sig := decl.Func.Signature()
 	if sig.Variadic() || sig.TypeParams().Len() != 0 || sig.RecvTypeParams().Len() != 0 {
@@ -186,6 +213,11 @@ func planHandler(decl project.Function, method string, source routingTypes, gett
 		case types.Identical(typ, source.request):
 			argument.kind = bindRequest
 		default:
+			if index := matchHandlerArgument(constructor, typ); index >= 0 {
+				argument.kind = bindHandlerArgument
+				argument.constructorIndex = index
+				break
+			}
 			query := cfg.queryNames[name]
 			if handler.receiver && i == 0 {
 				query = false
@@ -203,7 +235,7 @@ func planHandler(decl project.Function, method string, source routingTypes, gett
 				argument.query, err = planQuery(typ)
 				used[name] = true
 			} else {
-				argument, err = handler.resolveProvider(name, typ, source, getters, nil)
+				argument, err = handler.resolveProvider(name, typ, source, getters, constructor, nil)
 			}
 			if err != nil {
 				return handler, fmt.Errorf("%s: argument %s: %w", decl, name, err)
@@ -232,7 +264,7 @@ func sameBinding(a, b argumentPlan) bool {
 	return true
 }
 
-func (handler *handlerPlan) resolveProvider(name string, typ types.Type, source routingTypes, getters []getterPlan, active []argumentPlan) (argumentPlan, error) {
+func (handler *handlerPlan) resolveProvider(name string, typ types.Type, source routingTypes, getters []getterPlan, constructor []handlerArgument, active []argumentPlan) (argumentPlan, error) {
 	arg := argumentPlan{name: name, typ: typ}
 	// Instantiating a generic input can turn it into a request-supplied type.
 	switch {
@@ -240,6 +272,11 @@ func (handler *handlerPlan) resolveProvider(name string, typ types.Type, source 
 		arg.kind = bindContext
 	case types.Identical(typ, source.request):
 		arg.kind = bindRequest
+	default:
+		if index := matchHandlerArgument(constructor, typ); index >= 0 {
+			arg.kind = bindHandlerArgument
+			arg.constructorIndex = index
+		}
 	}
 	if arg.kind != bindGetter {
 		arg.index = len(handler.bindings)
@@ -285,7 +322,7 @@ func (handler *handlerPlan) resolveProvider(name string, typ types.Type, source 
 			continue
 		}
 		param := sig.Params().At(i)
-		dependency, err := handler.resolveProvider(param.Name(), param.Type(), source, getters, append(active, arg))
+		dependency, err := handler.resolveProvider(param.Name(), param.Type(), source, getters, constructor, append(active, arg))
 		if err != nil {
 			return arg, fmt.Errorf("%s: dependency %s: %w", g.Function, param.Name(), err)
 		}

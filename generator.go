@@ -3,6 +3,7 @@ package route
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/generikvault/route/internal/generator"
 	"github.com/generikvault/route/internal/routing"
@@ -124,10 +125,26 @@ func QueryByName(name string) Option {
 	}
 }
 
+// HandlerArgument adds a parameter of type T to the generated Handler function.
+// Multiple parameters appear in option order. Each type may be configured once
+// and must be used by at least one route.
+//
+// The supplied value binds every argument, method receiver, and provider
+// dependency of the identical Go type, regardless of name. It takes precedence
+// over query bindings and providers and contributes nothing to the URL path.
+// Request context, *http.Request, and explicit provider path inputs still come
+// from the request. The value is reused across requests to that Handler.
+func HandlerArgument[T any]() Option {
+	return func(cfg *generator.Config) error {
+		return routing.HandlerArgument(cfg, reflect.TypeFor[T]())
+	}
+}
+
 // Generate writes route_generated.go into the current directory's Go package.
 // Select at least one handler package with [Handlers] and add [Bindings] for
-// argument providers and ServeResult. The generated Handler function takes no
-// arguments and returns a ready-to-serve net/http.Handler.
+// argument providers and ServeResult. The generated Handler returns a
+// ready-to-serve net/http.Handler and takes only the parameters declared with
+// [HandlerArgument].
 //
 // Call Generate from a go:generate command run in the destination package.
 func Generate(options ...Option) error {

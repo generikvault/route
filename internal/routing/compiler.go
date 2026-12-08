@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"reflect"
 	"slices"
 
 	"github.com/generikvault/route/internal/generator"
@@ -22,6 +23,19 @@ const (
 type Compiler struct {
 	queryNames       map[string]bool
 	providerPrefixes [][]ProviderRequirement
+	handlerArguments []reflect.Type
+}
+
+func HandlerArgument(cfg *generator.Config, typ reflect.Type) error {
+	compiler, err := compilerFor(cfg)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(compiler.handlerArguments, typ) {
+		return fmt.Errorf("duplicate HandlerArgument for type %s", typ)
+	}
+	compiler.handlerArguments = append(compiler.handlerArguments, typ)
+	return nil
 }
 
 // NewConfig installs the routing compiler and its Go emitter.
