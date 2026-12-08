@@ -17,38 +17,38 @@ import (
 
 func Handler() http.Handler {
 	routes := &router.Router{}
-	routes.Register("GET", []string{"database", ""}, false, http.HandlerFunc(serveGetDependencies))
-	routes.Register("GET", []string{"files", "index"}, false, http.HandlerFunc(serveGetFileIndex))
-	routes.Register("GET", []string{"files"}, true, http.HandlerFunc(serveGetFiles))
-	routes.Register("GET", []string{"filters"}, false, http.HandlerFunc(serveGetFilters))
-	routes.Register("GET", []string{"gitlab"}, false, http.HandlerFunc(serveGetGitlab))
-	routes.Register("GET", []string{"hello"}, false, http.HandlerFunc(serveGetIt))
-	routes.Register("GET", []string{"result"}, false, http.HandlerFunc(serveGetOptionalResult))
-	routes.Register("GET", []string{"preview"}, false, http.HandlerFunc(serveGetPreview))
-	routes.Register("GET", []string{"report"}, false, http.HandlerFunc(serveGetReport))
-	routes.Register("GET", []string{"scoped"}, false, http.HandlerFunc(serveGetScoped))
-	routes.Register("GET", []string{"id", "featured"}, false, http.HandlerFunc(serveGetSpecial))
-	routes.Register("GET", []string{"id", ""}, false, http.HandlerFunc(serveGetValue))
-	routes.Register("HEAD", []string{"status"}, false, http.HandlerFunc(serveHeadStatus))
-	routes.Register("PATCH", []string{"work"}, false, http.HandlerFunc(servePATCHWork))
-	routes.Register("POST", []string{}, false, http.HandlerFunc(servePostBody))
-	routes.Register("POST", []string{"module", "", "monitor", ""}, false, http.HandlerFunc(servePostMonitor))
-	routes.Register("POST", []string{"news-id", ""}, false, http.HandlerFunc(servePostNews))
-	routes.Register("PUT", []string{}, false, http.HandlerFunc(servePutBody))
-	routes.Register("DELETE", []string{"remove"}, false, http.HandlerFunc(serveDeleteResource))
+	routes.Register("GET", []string{"database", ""}, false, serveGetDependencies)
+	routes.Register("GET", []string{"files", "index"}, false, serveGetFileIndex)
+	routes.Register("GET", []string{"files"}, true, serveGetFiles)
+	routes.Register("GET", []string{"filters"}, false, serveGetFilters)
+	routes.Register("GET", []string{"gitlab"}, false, serveGetGitlab)
+	routes.Register("GET", []string{"hello"}, false, serveGetIt)
+	routes.Register("GET", []string{"result"}, false, serveGetOptionalResult)
+	routes.Register("GET", []string{"preview"}, false, serveGetPreview)
+	routes.Register("GET", []string{"report"}, false, serveGetReport)
+	routes.Register("GET", []string{"scoped"}, false, serveGetScoped)
+	routes.Register("GET", []string{"id", "featured"}, false, serveGetSpecial)
+	routes.Register("GET", []string{"id", ""}, false, serveGetValue)
+	routes.Register("HEAD", []string{"status"}, false, serveHeadStatus)
+	routes.Register("PATCH", []string{"work"}, false, servePATCHWork)
+	routes.Register("POST", []string{}, false, servePostBody)
+	routes.Register("POST", []string{"module", "", "monitor", ""}, false, servePostMonitor)
+	routes.Register("POST", []string{"news-id", ""}, false, servePostNews)
+	routes.Register("PUT", []string{}, false, servePutBody)
+	routes.Register("DELETE", []string{"remove"}, false, serveDeleteResource)
 	return routes
 }
-func serveGetDependencies(w http.ResponseWriter, r *http.Request) {
-	providers.ServeResult(w, r, func() (any, error) {
+func serveGetDependencies(ctx router.Context) {
+	providers.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
 		var response string
-		if err := providers.Database(router.PathValue(r, 0), r, func(database *model.Database) error {
-			user, err := providers.User(database, r)
+		if err := providers.Database(ctx.PathSegment(1), ctx.Request, func(database *model.Database) error {
+			user, err := providers.User(database, ctx.Request)
 			if err != nil {
 				return err
 			}
-			return providers.Action(database, user, r, func(action *model.Action) error {
+			return providers.Action(database, user, ctx.Request, func(action *model.Action) error {
 				var handlerErr error
-				response, handlerErr = handlers.GetDependencies(user, action, database, user, r)
+				response, handlerErr = handlers.GetDependencies(user, action, database, user, ctx.Request)
 				return handlerErr
 			})
 		}); err != nil {
@@ -57,28 +57,28 @@ func serveGetDependencies(w http.ResponseWriter, r *http.Request) {
 		return response, nil
 	})
 }
-func serveGetFileIndex(w http.ResponseWriter, r *http.Request) {
-	providers.ServeResult(w, r, func() (any, error) {
+func serveGetFileIndex(ctx router.Context) {
+	providers.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
 		files := route.ProvideFixed()
 		index := route.ProvideFixed()
 		return handlers.GetFileIndex(files, index), nil
 	})
 }
-func serveGetFiles(w http.ResponseWriter, r *http.Request) {
-	providers.ServeResult(w, r, func() (any, error) {
-		files := providers.FilesByName(router.RemainingPath(r))
+func serveGetFiles(ctx router.Context) {
+	providers.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
+		files := providers.FilesByName(ctx.RemainingFrom(1))
 		return handlers.GetFiles(files), nil
 	})
 }
-func serveGetFilters(w http.ResponseWriter, r *http.Request) {
-	providers.ServeResult(w, r, func() (any, error) {
+func serveGetFilters(ctx router.Context) {
+	providers.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
 		params := new(struct {
 			UserID   int
 			Enabled  *bool    "getter:\"on\""
 			Labels   []string "getter:\"label\""
 			Optional *int
 		})
-		query := r.URL.Query()
+		query := ctx.Request.URL.Query()
 		{
 			values := query["user-id"]
 			if len(values) != 1 {
@@ -129,46 +129,46 @@ func serveGetFilters(w http.ResponseWriter, r *http.Request) {
 		return handlers.GetFilters(params, filters), nil
 	})
 }
-func serveGetGitlab(w http.ResponseWriter, r *http.Request) {
-	providers.ServeResult(w, r, func() (any, error) {
-		unrelated, err := providers.Gitlab(r)
+func serveGetGitlab(ctx router.Context) {
+	providers.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
+		unrelated, err := providers.Gitlab(ctx.Request)
 		if err != nil {
 			return nil, err
 		}
 		return handlers.GetGitlab(unrelated), nil
 	})
 }
-func serveGetIt(w http.ResponseWriter, r *http.Request) {
-	providers.ServeResult(w, r, func() (any, error) {
+func serveGetIt(ctx router.Context) {
+	providers.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
 		hello := route.ProvideFixed()
 		handlers.GetIt(hello)
 		return nil, nil
 	})
 }
-func serveGetOptionalResult(w http.ResponseWriter, r *http.Request) {
-	providers.ServeResult(w, r, func() (any, error) {
+func serveGetOptionalResult(ctx router.Context) {
+	providers.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
 		result := route.ProvideFixed()
 		return handlers.GetOptionalResult(result), nil
 	})
 }
-func serveGetPreview(w http.ResponseWriter, r *http.Request) {
-	providers.ServeResult(w, r, func() (any, error) {
+func serveGetPreview(ctx router.Context) {
+	providers.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
 		preview := route.ProvideFixed()
 		return handlers.GetPreview(preview), nil
 	})
 }
-func serveGetReport(w http.ResponseWriter, r *http.Request) {
-	providers.ServeResult(w, r, func() (any, error) {
+func serveGetReport(ctx router.Context) {
+	providers.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
 		report := route.ProvideFixed()
 		return handlers.GetReport(report), nil
 	})
 }
-func serveGetScoped(w http.ResponseWriter, r *http.Request) {
-	providers.ServeResult(w, r, func() (any, error) {
+func serveGetScoped(ctx router.Context) {
+	providers.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
 		scoped := route.ProvideFixed()
 		var response int
-		if err := providers.MonitorProbe(r, func(probe model.Probe) error {
-			response = handlers.GetScoped(scoped, probe, r)
+		if err := providers.MonitorProbe(ctx.Request, func(probe model.Probe) error {
+			response = handlers.GetScoped(scoped, probe, ctx.Request)
 			return nil
 		}); err != nil {
 			return nil, err
@@ -176,34 +176,34 @@ func serveGetScoped(w http.ResponseWriter, r *http.Request) {
 		return response, nil
 	})
 }
-func serveGetSpecial(w http.ResponseWriter, r *http.Request) {
-	providers.ServeResult(w, r, func() (any, error) {
+func serveGetSpecial(ctx router.Context) {
+	providers.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
 		id := route.ProvideFixed()
 		featured := route.ProvideFixed()
 		return handlers.GetSpecial(id, featured), nil
 	})
 }
-func serveGetValue(w http.ResponseWriter, r *http.Request) {
-	providers.ServeResult(w, r, func() (any, error) {
-		id := route.String(router.PathValue(r, 0))
+func serveGetValue(ctx router.Context) {
+	providers.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
+		id := route.String(ctx.PathSegment(1))
 		return handlers.GetValue(id), nil
 	})
 }
-func serveHeadStatus(w http.ResponseWriter, r *http.Request) {
-	providers.ServeResult(w, r, func() (any, error) {
+func serveHeadStatus(ctx router.Context) {
+	providers.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
 		status := route.ProvideFixed()
-		handlers.HeadStatus(status, r)
+		handlers.HeadStatus(status, ctx.Request)
 		return nil, nil
 	})
 }
-func servePATCHWork(w http.ResponseWriter, r *http.Request) {
-	providers.ServeResult(w, r, func() (any, error) {
+func servePATCHWork(ctx router.Context) {
+	providers.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
 		work := route.ProvideFixed()
 		var response int
-		if err := providers.MonitorProbe(r, func(r2 model.Probe) error {
-			return providers.MonitorStore(r, func(err *model.Store) error {
+		if err := providers.MonitorProbe(ctx.Request, func(r model.Probe) error {
+			return providers.MonitorStore(ctx.Request, func(err *model.Store) error {
 				var handlerErr error
-				response, handlerErr = handlers.PATCHWork(work, r2, err, r)
+				response, handlerErr = handlers.PATCHWork(work, r, err, ctx.Request)
 				return handlerErr
 			})
 		}); err != nil {
@@ -212,14 +212,14 @@ func servePATCHWork(w http.ResponseWriter, r *http.Request) {
 		return response, nil
 	})
 }
-func servePostBody(w http.ResponseWriter, r *http.Request) {
-	providers.ServeResult(w, r, func() (any, error) {
+func servePostBody(ctx router.Context) {
+	providers.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
 		body, err := providers.BodyByName[struct {
 			Left   model.ID
 			Right  model2.ID
 			Label  string "json:\"tag\""
 			Nested *model2.Detail[int]
-		}](r)
+		}](ctx.Request)
 		if err != nil {
 			return nil, err
 		}
@@ -230,42 +230,42 @@ func servePostBody(w http.ResponseWriter, r *http.Request) {
 		return response, nil
 	})
 }
-func servePostMonitor(w http.ResponseWriter, r *http.Request) {
-	providers.ServeResult(w, r, func() (any, error) {
-		module, err := providers.IntID(router.PathValue(r, 0))
+func servePostMonitor(ctx router.Context) {
+	providers.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
+		module, err := providers.IntID(ctx.PathSegment(1))
 		if err != nil {
 			return nil, err
 		}
-		monitor, err2 := providers.IntID(router.PathValue(r, 1))
+		monitor, err2 := providers.IntID(ctx.PathSegment(3))
 		if err2 != nil {
 			return nil, err2
 		}
 		return handlers.PostMonitor(module, monitor), nil
 	})
 }
-func servePostNews(w http.ResponseWriter, r *http.Request) {
-	providers.ServeResult(w, r, func() (any, error) {
-		newsID, err := route.Int(router.PathValue(r, 0))
+func servePostNews(ctx router.Context) {
+	providers.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
+		newsID, err := route.Int(ctx.PathSegment(1))
 		if err != nil {
 			return nil, err
 		}
-		return nil, handlers.PostNews(r.Context(), newsID)
+		return nil, handlers.PostNews(ctx.Request.Context(), newsID)
 	})
 }
-func servePutBody(w http.ResponseWriter, r *http.Request) {
-	providers.ServeResult(w, r, func() (any, error) {
-		body, err := receiver.BodyByName(r)
+func servePutBody(ctx router.Context) {
+	providers.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
+		body, err := receiver.BodyByName(ctx.Request)
 		if err != nil {
 			return nil, err
 		}
 		return handlers.PutBody(body), nil
 	})
 }
-func serveDeleteResource(w http.ResponseWriter, r *http.Request) {
-	providers.ServeResult(w, r, func() (any, error) {
-		svc := providers.Service(r)
+func serveDeleteResource(ctx router.Context) {
+	providers.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
+		svc := providers.Service(ctx.Request)
 		remove := route.ProvideFixed()
-		svc.DeleteResource(remove, r)
+		svc.DeleteResource(remove, ctx.Request)
 		return nil, nil
 	})
 }

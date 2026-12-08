@@ -40,7 +40,8 @@ func Get(ctx context.Context, request *http.Request, value providers.Value) {
 		if err := env.Synthetic(route.Handlers("route.example"), route.Bindings("example.com/providers")); err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(output.String(), "providers.Provide(r.Context())") || !strings.Contains(output.String(), "example.Get(r.Context(), r, value)") {
+		if !strings.Contains(output.String(), "providers.Provide(ctx.Request.Context())") ||
+			!strings.Contains(output.String(), "example.Get(ctx.Request.Context(), ctx.Request, value)") {
 			t.Fatalf("missing bindings:\n%s", output.String())
 		}
 		if previous != "" && previous != output.String() {

@@ -28,7 +28,7 @@ func GetStatus(probeAPI, v1 route.Fixed)
 	// Output:
 	// func Handler() http.Handler {
 	// 	routes := &router.Router{}
-	// 	routes.Register("GET", []string{"probe-api", "v1"}, false, http.HandlerFunc(serveGetStatus))
+	// 	routes.Register("GET", []string{"probe-api", "v1"}, false, serveGetStatus)
 	// 	return routes
 	// }
 }
@@ -50,7 +50,7 @@ func Post(token string, label string, body struct{ Name string })
 		panic(err)
 	}
 	// Output:
-	// func servePost(w http.ResponseWriter, r *http.Request) {
+	// func servePost(ctx router.Context) {
 	// 	if err := func() error {
 	// 		token := example.TokenByName()
 	// 		label := example.String()
@@ -58,7 +58,7 @@ func Post(token string, label string, body struct{ Name string })
 	// 		example.Post(token, label, body)
 	// 		return nil
 	// 	}(); err != nil {
-	// 		http.Error(w, err.Error(), http.StatusInternalServerError)
+	// 		http.Error(ctx.Writer, err.Error(), http.StatusInternalServerError)
 	// 	}
 	// }
 }
@@ -81,14 +81,14 @@ func Get(user User, db *DB, again User)
 		panic(err)
 	}
 	// Output:
-	// func serveGet(w http.ResponseWriter, r *http.Request) {
+	// func serveGet(ctx router.Context) {
 	// 	if err := func() error {
 	// 		db := example.Database()
 	// 		user := example.CurrentUser(db)
 	// 		example.Get(user, db, user)
 	// 		return nil
 	// 	}(); err != nil {
-	// 		http.Error(w, err.Error(), http.StatusInternalServerError)
+	// 		http.Error(ctx.Writer, err.Error(), http.StatusInternalServerError)
 	// 	}
 	// }
 }
@@ -111,7 +111,7 @@ func Post(db *DB, tx *Tx) error
 		panic(err)
 	}
 	// Output:
-	// func servePost(w http.ResponseWriter, r *http.Request) {
+	// func servePost(ctx router.Context) {
 	// 	if err := func() error {
 	// 		return example.Database(func(db *example.DB) error {
 	// 			return example.Transaction(db, func(tx *example.Tx) error {
@@ -119,7 +119,7 @@ func Post(db *DB, tx *Tx) error
 	// 			})
 	// 		})
 	// 	}(); err != nil {
-	// 		http.Error(w, err.Error(), http.StatusInternalServerError)
+	// 		http.Error(ctx.Writer, err.Error(), http.StatusInternalServerError)
 	// 	}
 	// }
 }
@@ -145,18 +145,18 @@ func Get(api API, files []string)
 	// Output:
 	// func Handler() http.Handler {
 	// 	routes := &router.Router{}
-	// 	routes.Register("GET", []string{"api", "v1", "files"}, true, http.HandlerFunc(serveGet))
+	// 	routes.Register("GET", []string{"api", "v1", "files"}, true, serveGet)
 	// 	return routes
 	// }
 	//
-	// func serveGet(w http.ResponseWriter, r *http.Request) {
+	// func serveGet(ctx router.Context) {
 	// 	if err := func() error {
 	// 		api := example.Version()
-	// 		files := example.FilesByName(router.RemainingPath(r))
+	// 		files := example.FilesByName(ctx.RemainingFrom(3))
 	// 		example.Get(api, files)
 	// 		return nil
 	// 	}(); err != nil {
-	// 		http.Error(w, err.Error(), http.StatusInternalServerError)
+	// 		http.Error(ctx.Writer, err.Error(), http.StatusInternalServerError)
 	// 	}
 	// }
 }
@@ -178,8 +178,8 @@ func GetNews() (News, error)
 		panic(err)
 	}
 	// Output:
-	// func serveGetNews(w http.ResponseWriter, r *http.Request) {
-	// 	example.ServeResult(w, r, func() (any, error) {
+	// func serveGetNews(ctx router.Context) {
+	// 	example.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
 	// 		response, err := example.GetNews()
 	// 		if err != nil {
 	// 			return nil, err
@@ -207,13 +207,13 @@ func (controller *Controller) Get(ctx context.Context, request *http.Request)
 		panic(err)
 	}
 	// Output:
-	// func serveGet(w http.ResponseWriter, r *http.Request) {
+	// func serveGet(ctx router.Context) {
 	// 	if err := func() error {
 	// 		controller := example.NewController()
-	// 		controller.Get(r.Context(), r)
+	// 		controller.Get(ctx.Request.Context(), ctx.Request)
 	// 		return nil
 	// 	}(); err != nil {
-	// 		http.Error(w, err.Error(), http.StatusInternalServerError)
+	// 		http.Error(ctx.Writer, err.Error(), http.StatusInternalServerError)
 	// 	}
 	// }
 }
@@ -229,13 +229,13 @@ func ExampleQueryByName() {
 		panic(err)
 	}
 	// Output:
-	// func serveGet(w http.ResponseWriter, r *http.Request) {
+	// func serveGet(ctx router.Context) {
 	// 	if err := func() error {
 	// 		var filter struct {
 	// 			Limit  *int
 	// 			Labels []string
 	// 		}
-	// 		query := r.URL.Query()
+	// 		query := ctx.Request.URL.Query()
 	// 		{
 	// 			values := query["limit"]
 	// 			if len(values) != 0 {
@@ -260,7 +260,7 @@ func ExampleQueryByName() {
 	// 		example.Get(filter)
 	// 		return nil
 	// 	}(); err != nil {
-	// 		http.Error(w, err.Error(), http.StatusInternalServerError)
+	// 		http.Error(ctx.Writer, err.Error(), http.StatusInternalServerError)
 	// 	}
 	// }
 }

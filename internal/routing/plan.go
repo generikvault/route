@@ -38,7 +38,7 @@ type argumentPlan struct {
 	name             string
 	typ              types.Type
 	getter           getterPlan
-	variables        map[int]int
+	pathPositions    map[int]int
 	inputs           map[int]int
 	query            queryPlan
 	constructorIndex int

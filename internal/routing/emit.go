@@ -61,13 +61,12 @@ func emitRoutes(file *generate.File, plan routingPlan) ([]byte, error) {
 		if err := emitAdapter(file, plan, handler, constructor, signature, body); err != nil {
 			return nil, fmt.Errorf("%s: %w", handler.Function, err)
 		}
-		adapterHandler := invoke(packageMember(file, "net/http", "http", "HandlerFunc"), adapter)
 		path := &ast.CompositeLit{Type: &ast.ArrayType{Elt: ast.NewIdent("string")}}
 		for _, segment := range handler.path {
 			path.Elts = append(path.Elts, literal(segment))
 		}
 		factory.Call(invoke(member(router, "Register"), literal(handler.method), path,
-			ast.NewIdent(strconv.FormatBool(handler.remainder != "")), adapterHandler))
+			ast.NewIdent(strconv.FormatBool(handler.remainder != "")), adapter))
 	}
 	factory.Return(router)
 	file.AST.Decls = append([]ast.Decl{&ast.FuncDecl{
@@ -81,7 +80,8 @@ func emitRoutes(file *generate.File, plan routingPlan) ([]byte, error) {
 type adapterEmitter struct {
 	file          *generate.File
 	handler       handlerPlan
-	request       *ast.Ident
+	routeContext  *ast.Ident
+	request       ast.Expr
 	response      *ast.Ident
 	values        []ast.Expr
 	constructor   []ast.Expr
@@ -89,17 +89,18 @@ type adapterEmitter struct {
 }
 
 func emitAdapter(file *generate.File, plan routingPlan, handler handlerPlan, constructor []ast.Expr, signature *ast.FuncType, body *generate.Block) error {
-	w := body.Name("w")
+	ctx := body.Name("ctx")
+	w := member(ctx, "Writer")
 	e := adapterEmitter{
 		file: file, handler: handler,
-		request:       body.Name("r"),
+		routeContext:  ctx,
+		request:       member(ctx, "Request"),
 		values:        make([]ast.Expr, len(handler.bindings)),
 		constructor:   constructor,
 		returnsResult: plan.serveResult.Func != nil,
 	}
 	signature.Params.List = []*ast.Field{
-		field(w, packageMember(file, "net/http", "http", "ResponseWriter")),
-		field(e.request, &ast.StarExpr{X: packageMember(file, "net/http", "http", "Request")}),
+		field(ctx, packageMember(file, routerPackage, "router", "Context")),
 	}
 	var results []*ast.Field
 	if e.returnsResult {
@@ -191,9 +192,9 @@ func (e *adapterEmitter) getterCall(arg argumentPlan) (*ast.CallExpr, error) {
 		case bindRequest:
 			inputs = append(inputs, e.request)
 		case bindPathValue:
-			inputs = append(inputs, invoke(packageMember(e.file, routerPackage, "router", "PathValue"), e.request, integer(arg.variables[i])))
+			inputs = append(inputs, invoke(member(e.routeContext, "PathSegment"), integer(arg.pathPositions[i])))
 		case bindRemainingPath:
-			inputs = append(inputs, invoke(packageMember(e.file, routerPackage, "router", "RemainingPath"), e.request))
+			inputs = append(inputs, invoke(member(e.routeContext, "RemainingFrom"), integer(arg.pathPositions[i])))
 		}
 	}
 	return invoke(function, inputs...), nil

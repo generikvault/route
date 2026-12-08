@@ -10,37 +10,37 @@ import (
 
 func Handler() http.Handler {
 	routes := &router.Router{}
-	routes.Register("GET", []string{"external", "", "check"}, false, http.HandlerFunc(serveGetExternal))
-	routes.Register("GET", []string{"status", "id", "", "count", "", "enabled", "", "ratio", ""}, false, http.HandlerFunc(serveGetStatus))
+	routes.Register("GET", []string{"external", "", "check"}, false, serveGetExternal)
+	routes.Register("GET", []string{"status", "id", "", "count", "", "enabled", "", "ratio", ""}, false, serveGetStatus)
 	return routes
 }
-func serveGetExternal(w http.ResponseWriter, r *http.Request) {
+func serveGetExternal(ctx router.Context) {
 	if err := func() error {
-		resource := ProvideResource(router.PathValue(r, 0))
+		resource := ProvideResource(ctx.PathSegment(1))
 		check := ProvideCheck()
 		return GetExternal(resource, resource, check)
 	}(); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(ctx.Writer, err.Error(), http.StatusInternalServerError)
 	}
 }
-func serveGetStatus(w http.ResponseWriter, r *http.Request) {
+func serveGetStatus(ctx router.Context) {
 	if err := func() error {
 		status := route.ProvideFixed()
-		id := route.String(router.PathValue(r, 0))
-		count, err := route.Int(router.PathValue(r, 1))
+		id := route.String(ctx.PathSegment(2))
+		count, err := route.Int(ctx.PathSegment(4))
 		if err != nil {
 			return err
 		}
-		enabled, err2 := route.Bool(router.PathValue(r, 2))
+		enabled, err2 := route.Bool(ctx.PathSegment(6))
 		if err2 != nil {
 			return err2
 		}
-		ratio, err3 := route.Float64(router.PathValue(r, 3))
+		ratio, err3 := route.Float64(ctx.PathSegment(8))
 		if err3 != nil {
 			return err3
 		}
 		return GetStatus(status, id, count, enabled, ratio)
 	}(); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(ctx.Writer, err.Error(), http.StatusInternalServerError)
 	}
 }

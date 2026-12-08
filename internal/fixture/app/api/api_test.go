@@ -29,6 +29,7 @@ func TestGeneratedRoutes(t *testing.T) {
 		newsID                             int
 		events                             []string
 		parseInput                         string
+		contentType                        string
 	}{
 		{name: "named path", method: "POST", path: "/news-id/42", status: 204, newsID: 42},
 		{name: "GoDoc path", method: "POST", path: "/module/12/monitor/34", status: 200, response: `"12/34"`, events: []string{"encode"}},
@@ -52,7 +53,9 @@ func TestGeneratedRoutes(t *testing.T) {
 		{name: "query repeated scalar", method: "GET", path: "/filters?user-id=1&on=true&on=false", status: 422, events: []string{"error"}},
 		{name: "receiver", method: "DELETE", path: "/remove", status: 204, events: []string{"service", "receiver"}},
 		{name: "GET with scoped provider", method: "GET", path: "/scoped", status: 200, response: "42", events: []string{"open probe", "handler", "close probe", "encode"}},
-		{name: "HEAD on a GET-only route", method: "HEAD", path: "/scoped", status: 404, response: "not found"},
+		{name: "HEAD on a GET-only route", method: "HEAD", path: "/scoped", status: 200, events: []string{"open probe", "handler", "close probe", "encode"}, contentType: "application/json"},
+		{name: "HEAD fallback with escaped slash", method: "HEAD", path: "/id/a%2Fb", status: 200, events: []string{"encode"}, contentType: "application/json"},
+		{name: "HEAD fallback with binding error", method: "HEAD", path: "/filters?user-id=x", status: 422, events: []string{"error"}, parseInput: "x", contentType: "text/plain; charset=utf-8"},
 		{name: "explicit HEAD", method: "HEAD", path: "/status", status: 204, events: []string{"explicit head"}},
 		{name: "no method negotiation", method: "PUT", path: "/hello", status: 404, response: "not found"},
 	} {
@@ -61,8 +64,14 @@ func TestGeneratedRoutes(t *testing.T) {
 			if response.Code != tt.status || trace.NewsID != tt.newsID {
 				t.Fatalf("status %d, news ID %d, body %q", response.Code, trace.NewsID, response.Body)
 			}
+			if tt.method == http.MethodHead && response.Body.Len() != 0 {
+				t.Fatalf("HEAD sent body %q", response.Body.String())
+			}
 			if tt.status != 422 && strings.TrimSpace(response.Body.String()) != tt.response {
 				t.Fatalf("body %q, want %q", response.Body.String(), tt.response)
+			}
+			if got := response.Result().Header.Get("Content-Type"); tt.contentType != "" && got != tt.contentType {
+				t.Errorf("Content-Type = %q, want %q", got, tt.contentType)
 			}
 			if tt.parseInput != "" {
 				if err, ok := trace.Error.(*strconv.NumError); !ok || err.Num != tt.parseInput {

@@ -96,8 +96,9 @@ func Bindings(patterns ...string) Option {
 // Argument providers, their path contributions, and ServeResult are described
 // in [Bindings].
 //
-// HEAD requests require an explicit HEAD handler. A path with only a GET
-// handler returns HTTP 404 for HEAD.
+// HEAD requests use a matching HEAD handler first. If none matches, a matching
+// GET handler runs and produces the response status and headers without sending
+// a response body. If neither matches, the router returns HTTP 404.
 func Handlers(patterns ...string) Option {
 	return func(cfg *generator.Config) error {
 		for _, pattern := range patterns {

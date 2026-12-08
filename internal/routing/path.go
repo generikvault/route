@@ -92,21 +92,21 @@ func (handler *handlerPlan) addProviderPath(arg *argumentPlan) error {
 			handler.path = append(handler.path, strings.ToLower(literal))
 			continue
 		}
+		segmentPos := len(handler.path)
+		if arg.pathPositions == nil {
+			arg.pathPositions = make(map[int]int)
+		}
+		arg.pathPositions[segment.input] = segmentPos
+		input := getter.Func.Signature().Params().At(segment.input)
 		if segment.remainder {
-			input := getter.Func.Signature().Params().At(segment.input)
 			handler.remainder = argumentName + "-" + strcase.ToKebab(input.Name())
 			continue
 		}
-		if arg.variables == nil {
-			arg.variables = make(map[int]int)
-		}
-		arg.variables[segment.input] = len(handler.pathParams)
-		input := getter.Func.Signature().Params().At(segment.input)
 		parameter := generator.PathParameter{Name: argumentName + "-" + strcase.ToKebab(input.Name()), Type: stringType}
 		handler.pathParams = append(handler.pathParams, parameter)
 		handler.path = append(handler.path, "")
 	}
-	if len(arg.variables) == 1 && handler.remainder == "" {
+	if len(arg.pathPositions) == 1 && handler.remainder == "" {
 		handler.pathParams[len(handler.pathParams)-1].Type = arg.typ
 	}
 	return nil

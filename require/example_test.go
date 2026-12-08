@@ -33,7 +33,7 @@ func Get(resource Resource, user User, again Resource)
 		panic(err)
 	}
 	// Output:
-	// func serveGet(w http.ResponseWriter, r *http.Request) {
+	// func serveGet(ctx router.Context) {
 	// 	if err := func() error {
 	// 		user := example.CurrentUser()
 	// 		api := example.Version()
@@ -41,7 +41,7 @@ func Get(resource Resource, user User, again Resource)
 	// 		example.Get(resource, user, resource)
 	// 		return nil
 	// 	}(); err != nil {
-	// 		http.Error(w, err.Error(), http.StatusInternalServerError)
+	// 		http.Error(ctx.Writer, err.Error(), http.StatusInternalServerError)
 	// 	}
 	// }
 }

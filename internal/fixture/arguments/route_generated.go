@@ -10,22 +10,22 @@ import (
 
 func Handler(dependency *Service, dependency2 Namespace) http.Handler {
 	routes := &router.Router{}
-	routes.Register("GET", []string{"caller-owned"}, false, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	routes.Register("GET", []string{"caller-owned"}, false, func(ctx router.Context) {
 		if err := func() error {
 			callerOwned := route.ProvideFixed()
 			binding := BindService(dependency, dependency2)
 			return dependency.GetService(callerOwned, dependency, binding)
 		}(); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			http.Error(ctx.Writer, err.Error(), http.StatusInternalServerError)
 		}
-	}))
-	routes.Register("POST", []string{"caller-owned"}, false, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	})
+	routes.Register("POST", []string{"caller-owned"}, false, func(ctx router.Context) {
 		if err := func() error {
 			callerOwned := route.ProvideFixed()
 			return PostService(callerOwned, dependency)
 		}(); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			http.Error(ctx.Writer, err.Error(), http.StatusInternalServerError)
 		}
-	}))
+	})
 	return routes
 }
