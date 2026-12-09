@@ -3,6 +3,7 @@ package routing
 import (
 	"fmt"
 	"go/types"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -21,7 +22,6 @@ type getterPlan struct {
 	hasError bool
 	generic  bool
 	fallback bool
-	problem  string
 }
 
 type bindingPlan struct {
@@ -29,7 +29,7 @@ type bindingPlan struct {
 	serveResult project.Function
 }
 
-func planBindings(declarations []project.Function, source routingTypes) (bindingPlan, error) {
+func planBindings(declarations []project.Function, source routingTypes, handlerArguments []reflect.Type) (bindingPlan, error) {
 	getters := make([]getterPlan, 0, len(declarations))
 	var serveResult project.Function
 	runResult := types.NewSignatureType(nil, nil, nil, nil, types.NewTuple(
@@ -40,8 +40,12 @@ func planBindings(declarations []project.Function, source routingTypes) (binding
 		if !decl.Func.Exported() || decl.Func.Signature().Recv() != nil {
 			continue
 		}
-		if decl.Func.Name() == "HandlerArgument" && decl.Func.Pkg().Path() == routePackage {
-			continue
+		fallback := decl.Func.Pkg().Path() == routePackage
+		if fallback {
+			switch decl.Func.Name() {
+			case "Bindings", "Handlers", "QueryByName", "HandlerArgument", "Generate":
+				continue
+			}
 		}
 		switch decl.Func.Name() {
 		case "ServeResult":
@@ -53,8 +57,21 @@ func planBindings(declarations []project.Function, source routingTypes) (binding
 			}
 			serveResult = decl
 		default:
-			getter := classifyGetter(decl, source)
-			getter.fallback = decl.Func.Pkg().Path() == routePackage
+			getter, err := classifyGetter(decl, source)
+			if err != nil {
+				return bindingPlan{}, fmt.Errorf("%s: %w", decl, err)
+			}
+			if getter.value == nil {
+				continue
+			}
+			if !getter.generic {
+				for _, typ := range handlerArguments {
+					if matchesRuntimeType(getter.value, typ) {
+						return bindingPlan{}, fmt.Errorf("%s: concrete provider conflicts with HandlerArgument for type %s", decl, typ)
+					}
+				}
+			}
+			getter.fallback = fallback
 			getters = append(getters, getter)
 		}
 	}
@@ -79,7 +96,7 @@ func matchesSignature(sig *types.Signature, inputs, outputs []types.Type) bool {
 	return true
 }
 
-func classifyGetter(decl project.Function, source routingTypes) getterPlan {
+func classifyGetter(decl project.Function, source routingTypes) (getterPlan, error) {
 	g := getterPlan{Function: decl, name: decl.Func.Name()}
 	if base, found := strings.CutSuffix(g.name, "ByName"); found && base != "" {
 		g.name, g.byName = base, true
@@ -87,18 +104,21 @@ func classifyGetter(decl project.Function, source routingTypes) getterPlan {
 	g.name = strcase.ToKebab(g.name)
 	sig := decl.Func.Signature()
 	g.inputs = make([]bindingKind, 0, sig.Params().Len())
-	segments, pathErr := providerPath(decl.Doc, sig.Params())
+	segments, err := providerPath(decl.Doc, sig.Params())
+	if err != nil {
+		return getterPlan{}, err
+	}
 	g.segments = segments
 	g.generic = sig.TypeParams().Len() != 0
 	if sig.Variadic() {
-		g.problem = "variadic getters are unsupported"
+		return getterPlan{}, fmt.Errorf("variadic getters are unsupported")
 	}
 	results := sig.Results()
 	if results.Len() > 0 && !types.Identical(results.At(0).Type(), errorType) {
 		g.value = results.At(0).Type()
 		g.hasError = results.Len() == 2 && types.Identical(results.At(1).Type(), errorType)
 		if results.Len() != 1 && !g.hasError {
-			g.problem = "expected a single value with an optional error result"
+			return getterPlan{}, fmt.Errorf("expected a single value with an optional error result")
 		}
 	}
 	for i := 0; i < sig.Params().Len(); i++ {
@@ -120,8 +140,7 @@ func classifyGetter(decl project.Function, source routingTypes) getterPlan {
 				continue
 			}
 			if callback.Params().Len() != 1 || !matchesSignature(callback, []types.Type{callback.Params().At(0).Type()}, []types.Type{errorType}) {
-				g.problem = "expected a final func(T) error callback and a single error result"
-				continue
+				return getterPlan{}, fmt.Errorf("expected a final func(T) error callback and a single error result")
 			}
 			g.value = callback.Params().At(0).Type()
 			g.callback = true
@@ -129,30 +148,21 @@ func classifyGetter(decl project.Function, source routingTypes) getterPlan {
 		}
 	}
 	if g.generic && (sig.TypeParams().Len() != 1 || g.value == nil || !types.Identical(g.value, sig.TypeParams().At(0))) {
-		g.problem = "generic getter must deliver its single type parameter directly"
+		return getterPlan{}, fmt.Errorf("generic getter must deliver its single type parameter directly")
 	}
-	if pathErr != nil {
-		g.problem = pathErr.Error()
-	}
-	return g
+	return g, nil
 }
 
 func chooseGetter(name string, typ types.Type, getters []getterPlan) (getterPlan, error) {
 	var best []getterPlan
 	priority := 0
 	var rejected []string
-	invalidCustom := false
 	normalized := strcase.ToKebab(name)
 	for _, g := range getters {
-		if g.value == nil || (g.byName && g.name != normalized) {
+		if g.byName && g.name != normalized {
 			continue
 		}
 		if !g.generic && !types.Identical(g.value, typ) {
-			continue
-		}
-		if g.problem != "" {
-			rejected = append(rejected, fmt.Sprintf("%s: %s", g.Function, g.problem))
-			invalidCustom = invalidCustom || !g.fallback
 			continue
 		}
 		level := 1
@@ -176,9 +186,6 @@ func chooseGetter(name string, typ types.Type, getters []getterPlan) (getterPlan
 		if level == priority {
 			best = append(best, g)
 		}
-	}
-	if len(best) != 0 && best[0].fallback && invalidCustom {
-		best = nil
 	}
 	switch len(best) {
 	case 0:

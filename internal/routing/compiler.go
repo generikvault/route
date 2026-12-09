@@ -95,7 +95,7 @@ func (compiler *Compiler) Analyze(p *project.Project, selected generator.Sources
 		})
 	}
 	types := loadRoutingTypes(p)
-	bindings, err := planBindings(selected.Bindings, types)
+	bindings, err := planBindings(selected.Bindings, types, compiler.handlerArguments)
 	if err != nil {
 		return generator.Analysis{}, err
 	}

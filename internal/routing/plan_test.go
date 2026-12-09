@@ -205,7 +205,10 @@ func Get(user *U) (any, error)
 				if fn.Name.Name == "Get" {
 					handler = function
 				} else {
-					getter := classifyGetter(function, source)
+					getter, err := classifyGetter(function, source)
+					if err != nil {
+						t.Fatal(err)
+					}
 					getter.fallback = slices.Contains(tt.defaults, fn.Name.Name)
 					getters = append(getters, getter)
 				}

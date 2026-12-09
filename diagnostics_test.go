@@ -59,12 +59,19 @@ func ScopedByName(use func(string) error) error { return use("") }
 		{
 			name:        "non-final remainder placeholder",
 			bindings:    strings.Replace(providers, "Path: {argname}/{id}", "Path: {id...}/extra", 1),
+			handlers:    "func PostNews()",
 			diagnostics: []string{"{id...}", "must be the final segment", "route.providers.go:"},
 		},
 		{
 			name:        "invalid remainder input",
 			bindings:    strings.Replace(providers, "Path: {argname}/{id}", "Path: {id...}", 1),
 			diagnostics: []string{"{id...}", "requires a []string parameter named id", "route.providers.go:"},
+		},
+		{
+			name:        "unused invalid provider signature",
+			bindings:    providers + "func Invalid(values ...string) int\n",
+			handlers:    "func PostNews()",
+			diagnostics: []string{"Invalid", "variadic getters are unsupported", "route.providers.go:"},
 		},
 		{
 			name:        "path after remainder",
