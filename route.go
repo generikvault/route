@@ -12,7 +12,9 @@ import (
 
 // Option configures [Generate]. Use the option constructors in this package or
 // in github.com/generikvault/route/openapi and github.com/generikvault/route/require.
-type Option func(*generator.Config) error
+type Option func(config) error
+
+type config = *generator.Config
 
 // Bindings selects packages containing value providers and ServeResult.
 // Patterns starting with ./ are globs relative to the destination module root.
@@ -75,7 +77,7 @@ type Option func(*generator.Config) error
 // ServeResult also determines the response for a nil result. The callback
 // returns nil as the value when the handler has no response value.
 func Bindings(patterns ...string) Option {
-	return func(cfg *generator.Config) error {
+	return func(cfg config) error {
 		for _, pattern := range patterns {
 			cfg.Sources = append(cfg.Sources, &source.Bindings{Pattern: pattern})
 		}
@@ -102,7 +104,7 @@ func Bindings(patterns ...string) Option {
 // GET handler runs and produces the response status and headers without sending
 // a response body. If neither matches, the router returns HTTP 404.
 func Handlers(patterns ...string) Option {
-	return func(cfg *generator.Config) error {
+	return func(cfg config) error {
 		for _, pattern := range patterns {
 			cfg.Sources = append(cfg.Sources, &source.Handlers{Pattern: pattern})
 		}
@@ -123,7 +125,7 @@ func Handlers(patterns ...string) Option {
 // order. Repeated values for a scalar or pointer, and invalid conversions,
 // produce binding errors.
 func QueryByName(name string) Option {
-	return func(cfg *generator.Config) error {
+	return func(cfg config) error {
 		return routing.QueryByName(cfg, name)
 	}
 }
@@ -142,7 +144,7 @@ func QueryByName(name string) Option {
 // path inputs still come from the request. The value is reused across requests
 // to that Handler.
 func HandlerArgument[T any]() Option {
-	return func(cfg *generator.Config) error {
+	return func(cfg config) error {
 		return routing.HandlerArgument(cfg, reflect.TypeFor[T]())
 	}
 }
