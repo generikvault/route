@@ -1,18 +1,103 @@
 package openapi
 
 import (
-	"gopkg.in/yaml.v3"
-	"os"
-	"path/filepath"
+	"bytes"
 	"strings"
 	"testing"
+
+	"github.com/generikvault/route"
+	"github.com/generikvault/route/internal/routetest"
+	"gopkg.in/yaml.v3"
 )
 
-func TestGeneratedOpenAPIPath(t *testing.T) {
-	content, err := os.ReadFile(filepath.Join("..", "internal", "fixture", "app", "api", fileName))
+func generateOpenAPITestDocument(t *testing.T) []byte {
+	t.Helper()
+	var output bytes.Buffer
+	env := routetest.Env{
+		OutputOpenAPI: &output,
+		Packages: map[string]string{
+			"route.test/other": `package other
+type Address struct {
+	City string "json:\"city\""
+	Country string "json:\"country\""
+}
+type Detail[T any] struct{ Value T }
+`,
+			"route.test/model": `package model
+import "encoding/json"
+import "route.test/other"
+type ID int
+type Gitlab string
+func (g Gitlab) MarshalJSON() ([]byte, error) { return json.Marshal(string(g)) }
+type Report struct {
+	Owner Profile "json:\"owner\""
+	Detail other.Detail[Profile] "json:\"detail\""
+	Optional *other.Detail[string] "json:\"optional,omitempty\""
+}
+type Profile struct {
+	Name string "json:\"name\""
+	Address other.Address "json:\"address\""
+}
+`,
+			"route.test/bindings": `package bindings
+import "route.test/model"
+` + strings.Replace(routetest.JSONServeResult, `"encoding/json"`, `json "encoding/json/v2"`, 1) + `
+type Fixed struct{}
+
+// Path: {argname}
+func ProvideFixed() Fixed
+// Path: {argname}/{id}
+func IntID(id string) model.ID
+// Path: files/{tail...}
+func FilesByName(tail []string) []string
+// Path: gitlab
+func Gitlab() model.Gitlab
+
+func BodyByName[T any](r *http.Request) (T, error) {
+	var body T
+	err := json.UnmarshalRead(r.Body, &body)
+	return body, err
+}
+`,
+			"route.test/endpoints": `package endpoints
+import "route.test/bindings"
+import "route.test/model"
+import "route.test/other"
+// PostMonitor selects a monitor in a module.
+func PostMonitor(module, monitor model.ID) string
+func GetFiles(files []string) []string
+func GetGitlab(unrelated model.Gitlab) model.Gitlab
+func PostBody(body struct {
+	Left, Right model.ID
+	Label string "json:\"tag\""
+	Nested *other.Detail[int]
+})
+func PutBody(body int)
+func GetReport(report bindings.Fixed) model.Report
+func GetPreview(preview bindings.Fixed) struct {
+	Profile model.Profile "json:\"profile\""
+	Metadata struct {
+		Source string "json:\"source\""
+		Count int "json:\"count\""
+	} "json:\"metadata\""
+}
+`,
+		},
+	}
+	err := env.Synthetic(
+		route.Handlers("route.test/endpoints"),
+		route.Bindings("route.test/bindings"),
+		Enable(),
+		PackagePrefix("route.test/other", "Other"),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return output.Bytes()
+}
+
+func TestGeneratedOpenAPIPath(t *testing.T) {
+	content := generateOpenAPITestDocument(t)
 	var spec struct {
 		Paths map[string]map[string]openAPIOperation `yaml:"paths"`
 	}
@@ -74,10 +159,7 @@ func TestGeneratedOpenAPIPath(t *testing.T) {
 }
 
 func TestGeneratedOpenAPINestedResponse(t *testing.T) {
-	content, err := os.ReadFile(filepath.Join("..", "internal", "fixture", "app", "api", fileName))
-	if err != nil {
-		t.Fatal(err)
-	}
+	content := generateOpenAPITestDocument(t)
 	var spec struct {
 		Paths      map[string]map[string]openAPIOperation `yaml:"paths"`
 		Components struct {

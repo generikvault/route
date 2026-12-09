@@ -93,6 +93,7 @@ type Context interface {
 `,
 	"net/http": `package http
 import "context"
+import "io"
 type Header map[string][]string
 func (Header) Set(key, value string)
 type ResponseWriter interface {
@@ -100,7 +101,7 @@ type ResponseWriter interface {
  Write([]byte) (int, error)
  WriteHeader(statusCode int)
 }
-type Request struct{}
+type Request struct{ Body io.ReadCloser }
 func (*Request) Context() context.Context
 func Error(w ResponseWriter, error string, code int)
 const StatusNoContent = 204
@@ -108,6 +109,17 @@ const StatusInternalServerError = 500
 `,
 	"encoding/json": `package json
 func Marshal(v any) ([]byte, error)
+`,
+	"encoding/json/v2": `package json
+import "io"
+func Marshal(in any, opts ...Options) ([]byte, error)
+func UnmarshalRead(in io.Reader, out any, opts ...Options) error
+type Options interface{}
+`,
+	"io": `package io
+type Reader interface { Read([]byte) (int, error) }
+type Closer interface { Close() error }
+type ReadCloser interface { Reader; Closer }
 `,
 	"log": `package log
 func Printf(format string, v ...any)

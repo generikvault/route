@@ -14,7 +14,7 @@ import (
 // Run from the output package, as configured by go:generate.
 func main() {
 	if len(os.Args) != 2 {
-		log.Fatal("usage: go run generate.go app|defaults|arguments")
+		log.Fatal("usage: go run generate.go app|arguments")
 	}
 	options := []route.Option{route.Bindings("github.com/generikvault/route")}
 	switch os.Args[1] {
@@ -25,11 +25,6 @@ func main() {
 			route.QueryByName("params"),
 			openapi.Enable(),
 			openapi.PackagePrefix("**/other", "Other"),
-		)
-	case "defaults":
-		options = append(options,
-			route.Bindings("github.com/generikvault/route/internal/fixture/defaults", "github.com/generikvault/route/internal/fixture/response"),
-			route.Handlers("github.com/generikvault/route/internal/fixture/defaults"),
 		)
 	case "arguments":
 		const fixture = "github.com/generikvault/route/internal/fixture/arguments"

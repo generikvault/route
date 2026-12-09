@@ -22,15 +22,5 @@ func Handler(dependency *Service, dependency2 Namespace) http.Handler {
 			return response, nil
 		})
 	})
-	routes.Register("POST", []string{"caller-owned"}, false, func(ctx router.Context) {
-		response2.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
-			callerOwned := route.ProvideFixed()
-			response, err := PostService(callerOwned, dependency)
-			if err != nil {
-				return nil, err
-			}
-			return response, nil
-		})
-	})
 	return routes
 }

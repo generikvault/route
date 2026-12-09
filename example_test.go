@@ -206,6 +206,44 @@ func (controller *Controller) Get(ctx context.Context, request *http.Request)
 	// }
 }
 
+// Server is the caller-owned application service in ExampleHandlerArgument.
+type Server struct{}
+
+// The caller passes its server to Handler. The generated router reuses that
+// instance as the method receiver and as a dependency of the status provider.
+func ExampleHandlerArgument() {
+	// Match the import path of the real type used in HandlerArgument.
+	const app = "github.com/generikvault/route_test"
+	err := (routetest.Env{
+		Packages: map[string]string{app: `package app
+type Server struct{}
+type Status struct{ Healthy bool }
+func ReadStatus(server *Server) Status
+func (server *Server) GetStatus(status Status) Status
+`},
+		OutputGo:    os.Stdout,
+		GoFunctions: []string{"Handler"},
+	}).Synthetic(
+		route.Handlers(app),
+		route.Bindings(app, routetest.JSONResultPackage),
+		route.HandlerArgument[*Server](),
+	)
+	if err != nil {
+		panic(err)
+	}
+	// Output:
+	// func Handler(dependency *app.Server) http.Handler {
+	// 	routes := &router.Router{}
+	// 	routes.Register("GET", []string{}, false, func(ctx router.Context) {
+	// 		testresult.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
+	// 			status := app.ReadStatus(dependency)
+	// 			return dependency.GetStatus(status), nil
+	// 		})
+	// 	})
+	// 	return routes
+	// }
+}
+
 // Pointer fields are optional; slices collect repeated query values.
 func ExampleQueryByName() {
 	err := (routetest.Env{
