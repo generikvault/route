@@ -1,53 +1,66 @@
 # route
 
-Build HTTP handlers from functions shaped like:
+Write ordinary Go handlers instead of hand-writing HTTP registration and
+argument parsing. `route.Generate` turns handlers and providers into Go code
+that binds request inputs and calls your functions directly.
+
+## Quick start
+
+In a Go module, run `go get github.com/generikvault/route`.
+
+Create a handler in `pkg/handlers/news.go`:
 
 ```go
-func(context.Context, Input) (Output, error)
+package handlers
+
+func PostNews(newsID int) error {
+    // Use newsID.
+    return nil
+}
 ```
 
-The route is derived from the fields of `Input`. Options decide where each
-field comes from, such as a fixed path segment, a path ID, or the request
-body.
-
-## Example
+Create `cmd/generate-route/main.go`:
 
 ```go
-handler, err := route.New(
-    route.Join(
-        route.PathByNameOfFixedTyped(strings.ToLower),
-        route.JSONResponse(),
-        route.Get(func(ctx context.Context, in struct {
-            Users route.Fixed
-        }) (string, error) {
-            return "hello", nil
-        }),
-    ),
+package main
+
+import (
+    "log"
+
+    "github.com/generikvault/route"
 )
+
+func main() {
+    if err := route.Generate(
+        route.Bindings("github.com/generikvault/route"),
+        route.Handlers("./pkg/handlers/**"),
+    ); err != nil {
+        log.Fatal(err)
+    }
+}
 ```
 
-With a request to `/users`, the `Users route.Fixed` field contributes the fixed
-path segment and the handler response is encoded as JSON.
+Add `pkg/routes/generated.go`:
 
-## Common field bindings
+```go
+package routes
 
-| Input field       | Option                        | Request source     |
-| ----------------- | ----------------------------- | ------------------ |
-| `Foo route.Fixed` | `PathByNameOfFixedTyped(...)` | fixed path segment |
-| `ID int`          | `ByType(IntPathIDs())`        | path segment       |
-| `ID string`       | `ByType(StringPathIDs())`     | path segment       |
-| `Body T`          | `ByName("Body", JSONBody())`  | JSON request body  |
+//go:generate go run ../../cmd/generate-route/main.go
+```
 
-## Typical setup
+Run `go generate ./pkg/routes` and use `routes.Handler()` like any
+other `http.Handler`:
 
-- Choose a method with `Get`, `Post`, `Put`, or `Delete`.
-- Bind input fields with `ByType` and `ByName`.
-- Encode output with `JSONResponse` or a custom `ResponseEncoder`.
-- Add cross-cutting behavior with `Middleware` and `HandleError`.
+```go
+log.Fatal(http.ListenAndServe(":8080", routes.Handler()))
+```
 
-## Getter Subpackage
+`POST /news-id/42` calls `PostNews(42)`; the default `int` provider parses the
+path segment, and a nil error returns HTTP 200.
 
-The Subpackage `getter` maps URL query values into struct fields.
-Default query names are kebab-case field names and can be overridden with a `getter` struct tag.
+## Packages
 
-See the package example and tests for additional combinations.
+- [`route`](https://pkg.go.dev/github.com/generikvault/route) — generate handlers and configure providers, request binding, and response handling.
+- [`openapi`](https://pkg.go.dev/github.com/generikvault/route/openapi) — optionally emit `openapi.yaml` (OpenAPI 3.1) with path and query parameters, inferred JSON request bodies, and supported responses.
+- [`require`](https://pkg.go.dev/github.com/generikvault/route/require) — validate provider-chain requirements at generation time.
+- [`router`](https://pkg.go.dev/github.com/generikvault/route/router) — runtime for generated code; applications do not need to import it to serve requests.

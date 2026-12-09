@@ -1,0 +1,59 @@
+package generator
+
+import (
+	"fmt"
+	"path/filepath"
+
+	"github.com/generikvault/route/internal/project"
+)
+
+// Emitter generates artifacts from the completed route analysis. It must treat
+// its inputs as read-only. Artifact generation and output are separate concerns;
+// emitters should return artifacts rather than write destination files.
+type Emitter interface {
+	Emit(*project.Project, Analysis) ([]Artifact, error)
+}
+
+// Artifact is a named generated file. Header identifies files this generator may
+// replace; Content includes that header. Names are relative destination filenames.
+type Artifact struct {
+	Name    string
+	Content []byte
+	Header  string
+}
+
+func validateArtifacts(artifacts []Artifact) error {
+	names := make(map[string]bool, len(artifacts))
+	for _, artifact := range artifacts {
+		if artifact.Name == "" || artifact.Name == "." || artifact.Name == ".." || filepath.Base(artifact.Name) != artifact.Name {
+			return fmt.Errorf("invalid generated filename %q", artifact.Name)
+		}
+		if names[artifact.Name] {
+			return fmt.Errorf("duplicate generated filename %q", artifact.Name)
+		}
+		names[artifact.Name] = true
+	}
+	return nil
+}
+
+func outputArtifacts(p *project.Project, artifacts []Artifact, opts project.LoadOptions) error {
+	// Check every destination before writing any file.
+	for _, artifact := range artifacts {
+		if artifact.Header == "" {
+			return fmt.Errorf("%s: missing generated header", artifact.Name)
+		}
+		if err := p.CheckGenerated(artifact.Name, artifact.Header, opts.Generator); err != nil {
+			return err
+		}
+	}
+	for _, artifact := range artifacts {
+		if artifact.Name == opts.GeneratedGoFile {
+			if err := p.WriteGoFile(artifact.Content); err != nil {
+				return err
+			}
+		} else if err := p.WriteFile(artifact.Name, artifact.Content); err != nil {
+			return err
+		}
+	}
+	return nil
+}

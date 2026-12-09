@@ -1,0 +1,113 @@
+package routing
+
+import (
+	"fmt"
+	"go/token"
+	"go/types"
+	"strings"
+	"unicode"
+
+	"github.com/ettle/strcase"
+	"github.com/generikvault/route/internal/generator"
+)
+
+type providerSegment struct {
+	literal   string
+	input     int
+	remainder bool
+}
+
+func providerPath(doc string, params *types.Tuple) ([]providerSegment, error) {
+	var segments []providerSegment
+	used := make(map[int]bool)
+	for line := range strings.SplitSeq(doc, "\n") {
+		value, found := strings.CutPrefix(line, "Path:")
+		if !found {
+			continue
+		}
+		if segments != nil {
+			return nil, fmt.Errorf("multiple GoDoc Path directives")
+		}
+		parts := strings.Split(strings.TrimPrefix(strings.TrimSpace(value), "/"), "/")
+		for index, part := range parts {
+			if part == "" || strings.ContainsFunc(part, unicode.IsSpace) {
+				return nil, fmt.Errorf("invalid segment %q in GoDoc Path", part)
+			}
+			segment := providerSegment{literal: part, input: -1}
+			if part != "{argname}" && strings.ContainsAny(part, "{}") {
+				name := strings.TrimSuffix(strings.TrimPrefix(part, "{"), "}")
+				if part != "{"+name+"}" {
+					return nil, fmt.Errorf("invalid placeholder %q in GoDoc Path", part)
+				}
+				name, segment.remainder = strings.CutSuffix(name, "...")
+				if !token.IsIdentifier(name) || name == "_" {
+					return nil, fmt.Errorf("invalid placeholder %q in GoDoc Path", part)
+				}
+				var expected types.Type = stringType
+				if segment.remainder {
+					if index != len(parts)-1 {
+						return nil, fmt.Errorf("GoDoc Path remainder %q must be the final segment", part)
+					}
+					expected = types.NewSlice(stringType)
+				}
+				for i := 0; i < params.Len(); i++ {
+					if param := params.At(i); param.Name() == name && types.Identical(param.Type(), expected) {
+						segment.input = i
+						break
+					}
+				}
+				if segment.input < 0 {
+					return nil, fmt.Errorf("GoDoc Path placeholder %q requires a %s parameter named %s", part, expected, name)
+				}
+				if used[segment.input] {
+					return nil, fmt.Errorf("duplicate GoDoc Path placeholder %q", part)
+				}
+				used[segment.input] = true
+			}
+			segments = append(segments, segment)
+		}
+	}
+	return segments, nil
+}
+
+func (handler *handlerPlan) addProviderPath(arg *argumentPlan) error {
+	getter := arg.getter
+	segments := getter.segments
+	if len(segments) == 0 {
+		return nil
+	}
+	if handler.remainder != "" {
+		return fmt.Errorf("cannot add a path segment after the remaining path")
+	}
+	argumentName := strcase.ToKebab(arg.name)
+	for _, segment := range segments {
+		if segment.input < 0 {
+			literal := segment.literal
+			if literal == "{argname}" {
+				literal = argumentName
+			}
+			if literal == "" {
+				return fmt.Errorf("empty fixed path segment")
+			}
+			handler.path = append(handler.path, strings.ToLower(literal))
+			continue
+		}
+		segmentPos := len(handler.path)
+		if arg.pathPositions == nil {
+			arg.pathPositions = make(map[int]int)
+		}
+		arg.pathPositions[segment.input] = segmentPos
+		input := getter.Func.Signature().Params().At(segment.input)
+		if segment.remainder {
+			handler.remainder = argumentName + "-" + strcase.ToKebab(input.Name())
+			continue
+		}
+		parameter := generator.PathParameter{Name: argumentName + "-" + strcase.ToKebab(input.Name()), Type: stringType}
+		handler.pathParams = append(handler.pathParams, parameter)
+		handler.path = append(handler.path, "")
+	}
+	if len(arg.pathPositions) == 1 && handler.remainder == "" {
+		handler.pathParams[len(handler.pathParams)-1].Type = arg.typ
+	}
+	return nil
+}
