@@ -27,7 +27,7 @@ func TestGenerateProviderImports(t *testing.T) {
 			cfg := routing.NewConfig()
 			cfg.Directory = dir
 			options := []route.Option{
-				route.Bindings(fixture),
+				route.Bindings(fixture, "github.com/generikvault/route/internal/fixture/response"),
 				route.Handlers(fixture, "./internal/fixture/defaults"),
 			}
 			if basics {

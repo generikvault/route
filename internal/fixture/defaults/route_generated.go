@@ -4,6 +4,7 @@ package defaults
 
 import (
 	"github.com/generikvault/route"
+	response2 "github.com/generikvault/route/internal/fixture/response"
 	"github.com/generikvault/route/router"
 	"net/http"
 )
@@ -15,32 +16,36 @@ func Handler() http.Handler {
 	return routes
 }
 func serveGetExternal(ctx router.Context) {
-	if err := func() error {
+	response2.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
 		resource := ProvideResource(ctx.PathSegment(1))
 		check := ProvideCheck()
-		return GetExternal(resource, resource, check)
-	}(); err != nil {
-		http.Error(ctx.Writer, err.Error(), http.StatusInternalServerError)
-	}
+		response, err := GetExternal(resource, resource, check)
+		if err != nil {
+			return nil, err
+		}
+		return response, nil
+	})
 }
 func serveGetStatus(ctx router.Context) {
-	if err := func() error {
+	response2.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
 		status := route.ProvideFixed()
 		id := route.String(ctx.PathSegment(2))
 		count, err := route.Int(ctx.PathSegment(4))
 		if err != nil {
-			return err
+			return nil, err
 		}
 		enabled, err2 := route.Bool(ctx.PathSegment(6))
 		if err2 != nil {
-			return err2
+			return nil, err2
 		}
 		ratio, err3 := route.Float64(ctx.PathSegment(8))
 		if err3 != nil {
-			return err3
+			return nil, err3
 		}
-		return GetStatus(status, id, count, enabled, ratio)
-	}(); err != nil {
-		http.Error(ctx.Writer, err.Error(), http.StatusInternalServerError)
-	}
+		response, err4 := GetStatus(status, id, count, enabled, ratio)
+		if err4 != nil {
+			return nil, err4
+		}
+		return response, nil
+	})
 }

@@ -22,13 +22,13 @@ func BindService(service *Service, namespace Namespace) serviceBinding {
 	return serviceBinding{service: service, namespace: namespace}
 }
 
-func (service *Service) GetService(callerOwned route.Fixed, other *Service, binding serviceBinding) error {
+func (service *Service) GetService(callerOwned route.Fixed, other *Service, binding serviceBinding) (any, error) {
 	if service != other || service != binding.service {
-		return fmt.Errorf("expected the same service as receiver, argument, and provider input")
+		return nil, fmt.Errorf("expected the same service as receiver, argument, and provider input")
 	}
-	return fmt.Errorf("%s:%s", binding.namespace, service.ID)
+	return nil, fmt.Errorf("%s:%s", binding.namespace, service.ID)
 }
 
-func PostService(callerOwned route.Fixed, service *Service) error {
-	return fmt.Errorf("%s", service.ID)
+func PostService(callerOwned route.Fixed, service *Service) (any, error) {
+	return nil, fmt.Errorf("%s", service.ID)
 }

@@ -24,7 +24,7 @@ import "net/http"
 func ServeResult(http.ResponseWriter, *http.Request, func() (any, error)) {}
 func ScopedByName(use func(string) error) error { return use("") }
 `
-	const endpoint = "package example\nfunc PostNews(newsID int) error { return nil }\n"
+	const endpoint = "package example\nfunc PostNews(newsID int) (any, error) { return nil, nil }\n"
 	t.Chdir(t.TempDir())
 	t.Setenv("PATH", t.TempDir())
 	for _, tt := range []struct {
@@ -48,18 +48,13 @@ func ScopedByName(use func(string) error) error { return use("") }
 		},
 		{
 			name:        "missing",
-			handlers:    "package example\ntype Other int\nfunc PostNews(newsID Other) {}\n",
+			handlers:    "package example\ntype Other int\nfunc PostNews(newsID Other) (any, error) { return nil, nil }\n",
 			diagnostics: []string{"no compatible getter", "PostNews", "newsID", "Other", "route.example.go:"},
 		},
 		{
 			name:        "error-returning ServeResult",
 			bindings:    strings.Replace(serveResult, ")) {}", ")) error { return nil }", 1) + strings.TrimPrefix(providers, "package providers\n"),
 			diagnostics: []string{"ServeResult", "expected func(http.ResponseWriter, *http.Request, func() (any, error))"},
-		},
-		{
-			name:        "missing ServeResult",
-			handlers:    "package example\nfunc PostNews(newsID int) int { return newsID }\n",
-			diagnostics: []string{"value-returning handler requires a ServeResult"},
 		},
 		{
 			name:        "non-final remainder placeholder",
@@ -73,12 +68,12 @@ func ScopedByName(use func(string) error) error { return use("") }
 		},
 		{
 			name:        "path after remainder",
-			handlers:    "package example\nfunc PostNews(tail []string, newsID int) {}\n",
+			handlers:    "package example\nfunc PostNews(tail []string, newsID int) (any, error) { return nil, nil }\n",
 			diagnostics: []string{"cannot add a path segment after the remaining path", "route.example.go:"},
 		},
 		{
 			name:        "duplicate",
-			handlers:    endpoint + "func PostDuplicate(NewsID int) {}\n",
+			handlers:    endpoint + "func PostDuplicate(NewsID int) (any, error) { return nil, nil }\n",
 			diagnostics: []string{"duplicate POST /news-id/", "PostNews", "PostDuplicate"},
 		},
 	} {

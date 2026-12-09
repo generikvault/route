@@ -60,8 +60,9 @@ type Option func(*generator.Config) error
 // contribution for the handler. No remaining segments supplies a nil slice;
 // encoded slashes are decoded within individual segments.
 //
-// Value-returning handlers require a ServeResult function in a binding package.
-// When present, the generated adapter uses it for every handler.
+// Exactly one selected binding package must define ServeResult. The generated
+// adapter calls it for every handler, including handlers that only return an
+// error or have no return values.
 //
 //	func ServeResult(w http.ResponseWriter, r *http.Request, run func() (any, error))
 //
@@ -69,9 +70,8 @@ type Option func(*generator.Config) error
 // result, and handles serialization and write errors. A typed nil stored in any
 // remains a value for the encoder. The callback includes provider cleanup.
 //
-// ServeResult also determines the response for a nil result. Without it, a
-// handler without a value produces an empty HTTP 200 response on success or
-// HTTP 500 with the error's message on failure.
+// ServeResult also determines the response for a nil result. The callback
+// returns nil as the value when the handler has no response value.
 func Bindings(patterns ...string) Option {
 	return func(cfg *generator.Config) error {
 		for _, pattern := range patterns {
@@ -142,8 +142,8 @@ func HandlerArgument[T any]() Option {
 }
 
 // Generate writes route_generated.go into the current directory's Go package.
-// Select at least one handler package with [Handlers] and add [Bindings] for
-// argument providers and ServeResult. The generated Handler returns a
+// Select at least one handler package with [Handlers] and use [Bindings] to
+// select ServeResult and any argument providers. The generated Handler returns a
 // ready-to-serve net/http.Handler and takes only the parameters declared with
 // [HandlerArgument].
 //

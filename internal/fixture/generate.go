@@ -28,13 +28,13 @@ func main() {
 		)
 	case "defaults":
 		options = append(options,
-			route.Bindings("github.com/generikvault/route/internal/fixture/defaults"),
+			route.Bindings("github.com/generikvault/route/internal/fixture/defaults", "github.com/generikvault/route/internal/fixture/response"),
 			route.Handlers("github.com/generikvault/route/internal/fixture/defaults"),
 		)
 	case "arguments":
 		const fixture = "github.com/generikvault/route/internal/fixture/arguments"
 		options = append(options,
-			route.Bindings(fixture),
+			route.Bindings(fixture, "github.com/generikvault/route/internal/fixture/response"),
 			route.Handlers(fixture),
 			route.HandlerArgument[*arguments.Service](),
 			route.HandlerArgument[arguments.Namespace](),

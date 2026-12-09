@@ -21,7 +21,7 @@ func GetStatus(probeAPI, v1 route.Fixed)
 		},
 		OutputGo:    os.Stdout,
 		GoFunctions: []string{"Handler"},
-	}).Synthetic(route.Handlers("route.example"), route.Bindings("github.com/generikvault/route"))
+	}).Synthetic(route.Handlers("route.example"), route.Bindings("github.com/generikvault/route", routetest.JSONResultPackage))
 	if err != nil {
 		panic(err)
 	}
@@ -45,21 +45,19 @@ func Post(token string, label string, body struct{ Name string })
 `},
 		OutputGo:    os.Stdout,
 		GoFunctions: []string{"servePost"},
-	}).Synthetic(route.Handlers("route.example"), route.Bindings("route.example"))
+	}).Synthetic(route.Handlers("route.example"), route.Bindings("route.example", routetest.JSONResultPackage))
 	if err != nil {
 		panic(err)
 	}
 	// Output:
 	// func servePost(ctx router.Context) {
-	// 	if err := func() error {
+	// 	testresult.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
 	// 		token := example.TokenByName()
 	// 		label := example.String()
 	// 		body := example.BodyByName[struct{ Name string }]()
 	// 		example.Post(token, label, body)
-	// 		return nil
-	// 	}(); err != nil {
-	// 		http.Error(ctx.Writer, err.Error(), http.StatusInternalServerError)
-	// 	}
+	// 		return nil, nil
+	// 	})
 	// }
 }
 
@@ -76,20 +74,18 @@ func Get(user User, db *DB, again User)
 `},
 		OutputGo:    os.Stdout,
 		GoFunctions: []string{"serveGet"},
-	}).Synthetic(route.Handlers("route.example"), route.Bindings("route.example"))
+	}).Synthetic(route.Handlers("route.example"), route.Bindings("route.example", routetest.JSONResultPackage))
 	if err != nil {
 		panic(err)
 	}
 	// Output:
 	// func serveGet(ctx router.Context) {
-	// 	if err := func() error {
+	// 	testresult.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
 	// 		db := example.Database()
 	// 		user := example.CurrentUser(db)
 	// 		example.Get(user, db, user)
-	// 		return nil
-	// 	}(); err != nil {
-	// 		http.Error(ctx.Writer, err.Error(), http.StatusInternalServerError)
-	// 	}
+	// 		return nil, nil
+	// 	})
 	// }
 }
 
@@ -106,21 +102,19 @@ func Post(db *DB, tx *Tx) error
 `},
 		OutputGo:    os.Stdout,
 		GoFunctions: []string{"servePost"},
-	}).Synthetic(route.Handlers("route.example"), route.Bindings("route.example"))
+	}).Synthetic(route.Handlers("route.example"), route.Bindings("route.example", routetest.JSONResultPackage))
 	if err != nil {
 		panic(err)
 	}
 	// Output:
 	// func servePost(ctx router.Context) {
-	// 	if err := func() error {
-	// 		return example.Database(func(db *example.DB) error {
+	// 	testresult.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
+	// 		return nil, example.Database(func(db *example.DB) error {
 	// 			return example.Transaction(db, func(tx *example.Tx) error {
 	// 				return example.Post(db, tx)
 	// 			})
 	// 		})
-	// 	}(); err != nil {
-	// 		http.Error(ctx.Writer, err.Error(), http.StatusInternalServerError)
-	// 	}
+	// 	})
 	// }
 }
 
@@ -138,7 +132,7 @@ func Get(api API, files []string)
 `},
 		OutputGo:    os.Stdout,
 		GoFunctions: []string{"Handler", "serveGet"},
-	}).Synthetic(route.Handlers("route.example"), route.Bindings("route.example"))
+	}).Synthetic(route.Handlers("route.example"), route.Bindings("route.example", routetest.JSONResultPackage))
 	if err != nil {
 		panic(err)
 	}
@@ -150,14 +144,12 @@ func Get(api API, files []string)
 	// }
 	//
 	// func serveGet(ctx router.Context) {
-	// 	if err := func() error {
+	// 	testresult.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
 	// 		api := example.Version()
 	// 		files := example.FilesByName(ctx.RemainingFrom(3))
 	// 		example.Get(api, files)
-	// 		return nil
-	// 	}(); err != nil {
-	// 		http.Error(ctx.Writer, err.Error(), http.StatusInternalServerError)
-	// 	}
+	// 		return nil, nil
+	// 	})
 	// }
 }
 
@@ -165,10 +157,8 @@ func Get(api API, files []string)
 // handles the returned error and serializes the value after provider cleanup.
 func ExampleBindings_results() {
 	err := (routetest.Env{
-		Packages: map[string]string{"route.example": `
-import "net/http"
+		Packages: map[string]string{"route.example": routetest.JSONServeResult + `
 type News struct { Title string }
-func ServeResult(w http.ResponseWriter, r *http.Request, run func() (any, error))
 func GetNews() (News, error)
 `},
 		OutputGo:    os.Stdout,
@@ -202,19 +192,17 @@ func (controller *Controller) Get(ctx context.Context, request *http.Request)
 `},
 		OutputGo:    os.Stdout,
 		GoFunctions: []string{"serveGet"},
-	}).Synthetic(route.Handlers("route.example"), route.Bindings("route.example"))
+	}).Synthetic(route.Handlers("route.example"), route.Bindings("route.example", routetest.JSONResultPackage))
 	if err != nil {
 		panic(err)
 	}
 	// Output:
 	// func serveGet(ctx router.Context) {
-	// 	if err := func() error {
+	// 	testresult.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
 	// 		controller := example.NewController()
 	// 		controller.Get(ctx.Request.Context(), ctx.Request)
-	// 		return nil
-	// 	}(); err != nil {
-	// 		http.Error(ctx.Writer, err.Error(), http.StatusInternalServerError)
-	// 	}
+	// 		return nil, nil
+	// 	})
 	// }
 }
 
@@ -224,13 +212,13 @@ func ExampleQueryByName() {
 		Packages:    map[string]string{"route.example": `func Get(filter struct { Limit *int; Labels []string })`},
 		OutputGo:    os.Stdout,
 		GoFunctions: []string{"serveGet"},
-	}).Synthetic(route.Handlers("route.example"), route.QueryByName("filter"))
+	}).Synthetic(route.Handlers("route.example"), route.Bindings(routetest.JSONResultPackage), route.QueryByName("filter"))
 	if err != nil {
 		panic(err)
 	}
 	// Output:
 	// func serveGet(ctx router.Context) {
-	// 	if err := func() error {
+	// 	testresult.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
 	// 		var filter struct {
 	// 			Limit  *int
 	// 			Labels []string
@@ -240,11 +228,11 @@ func ExampleQueryByName() {
 	// 			values := query["limit"]
 	// 			if len(values) != 0 {
 	// 				if len(values) != 1 {
-	// 					return fmt.Errorf("%s: expected 1 value, got %d", "query field Limit", len(values))
+	// 					return nil, fmt.Errorf("%s: expected 1 value, got %d", "query field Limit", len(values))
 	// 				}
 	// 				parsed, err := strconv.Atoi(values[0])
 	// 				if err != nil {
-	// 					return err
+	// 					return nil, err
 	// 				}
 	// 				item := parsed
 	// 				filter.Limit = &item
@@ -258,9 +246,7 @@ func ExampleQueryByName() {
 	// 			}
 	// 		}
 	// 		example.Get(filter)
-	// 		return nil
-	// 	}(); err != nil {
-	// 		http.Error(ctx.Writer, err.Error(), http.StatusInternalServerError)
-	// 	}
+	// 		return nil, nil
+	// 	})
 	// }
 }

@@ -4,6 +4,7 @@ package arguments
 
 import (
 	"github.com/generikvault/route"
+	response2 "github.com/generikvault/route/internal/fixture/response"
 	"github.com/generikvault/route/router"
 	"net/http"
 )
@@ -11,21 +12,25 @@ import (
 func Handler(dependency *Service, dependency2 Namespace) http.Handler {
 	routes := &router.Router{}
 	routes.Register("GET", []string{"caller-owned"}, false, func(ctx router.Context) {
-		if err := func() error {
+		response2.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
 			callerOwned := route.ProvideFixed()
 			binding := BindService(dependency, dependency2)
-			return dependency.GetService(callerOwned, dependency, binding)
-		}(); err != nil {
-			http.Error(ctx.Writer, err.Error(), http.StatusInternalServerError)
-		}
+			response, err := dependency.GetService(callerOwned, dependency, binding)
+			if err != nil {
+				return nil, err
+			}
+			return response, nil
+		})
 	})
 	routes.Register("POST", []string{"caller-owned"}, false, func(ctx router.Context) {
-		if err := func() error {
+		response2.ServeResult(ctx.Writer, ctx.Request, func() (any, error) {
 			callerOwned := route.ProvideFixed()
-			return PostService(callerOwned, dependency)
-		}(); err != nil {
-			http.Error(ctx.Writer, err.Error(), http.StatusInternalServerError)
-		}
+			response, err := PostService(callerOwned, dependency)
+			if err != nil {
+				return nil, err
+			}
+			return response, nil
+		})
 	})
 	return routes
 }

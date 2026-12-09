@@ -6,7 +6,6 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
-	"maps"
 	"strings"
 	"testing"
 
@@ -26,10 +25,10 @@ func Int(value string) (int, error)
 type Resource struct{}
 func ResourceFor(ctx context.Context, newsID int) Resource
 func CountByName(resource Resource) int
-func GetNews(ctx context.Context, resource Resource, query struct { Limit int })
+func GetNews(ctx context.Context, resource Resource, query struct { Limit int }) (any, error)
 `},
 		OutputGo: &output,
-	}).Synthetic(route.Handlers("route.example"), route.Bindings("route.example"), route.QueryByName("query"),
+	}).Synthetic(route.Handlers("route.example"), route.Bindings("route.example", routetest.JSONResultPackage), route.QueryByName("query"),
 		require.ProviderPrefix(require.ExactlyOne(require.Type[int]()), require.ExactlyOne(require.Named("resource"))))
 	if err != nil {
 		t.Fatal(err)
@@ -51,11 +50,11 @@ func TestGenericSignatureAndReceiver(t *testing.T) {
 type Controller struct{}
 func NewController() *Controller
 func BodyByName[T any]() T
-func (controller *Controller) Post(body struct{ Name string })
+func (controller *Controller) Post(body struct{ Name string }) (any, error)
 `},
 		OutputGo:    &output,
 		GoFunctions: []string{"servePost"},
-	}).Synthetic(route.Handlers("route.example"), route.Bindings("route.example"))
+	}).Synthetic(route.Handlers("route.example"), route.Bindings("route.example", routetest.JSONResultPackage))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,12 +75,12 @@ func GetResource() Resource
 `,
 			"route.example": `
 import "route.providers"
-func GetNews(resource providers.Resource)
+func GetNews(resource providers.Resource) (any, error)
 `,
 		},
 		OutputGo:    &output,
 		GoFunctions: []string{"Handler"},
-	}).Synthetic(route.Handlers("route.example"), route.Bindings("route.providers"))
+	}).Synthetic(route.Handlers("route.example"), route.Bindings("route.providers", routetest.JSONResultPackage))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,10 +95,10 @@ func TestHandlerDeclarationsAreNotBindings(t *testing.T) {
 		Packages: map[string]string{"route.example": `
 type Resource struct{}
 func NewResource() Resource
-func Get(resource Resource)
+func Get(resource Resource) (any, error)
 `},
 		OutputGo: &output,
-	}).Synthetic(route.Handlers("route.example"))
+	}).Synthetic(route.Handlers("route.example"), route.Bindings(routetest.JSONResultPackage))
 	if err == nil || !strings.Contains(err.Error(), "no compatible getter") {
 		t.Fatalf("handler source supplied a provider: %v", err)
 	}
@@ -111,9 +110,9 @@ func Get(resource Resource)
 func TestDeclarationsShareTypes(t *testing.T) {
 	var output bytes.Buffer
 	err := (routetest.Env{
-		Packages: map[string]string{"route.example": "type Resource struct{}; func NewResource() Resource; func Get(resource Resource)"},
+		Packages: map[string]string{"route.example": "type Resource struct{}; func NewResource() Resource; func Get(resource Resource) (any, error)"},
 		OutputGo: &output, GoFunctions: []string{"serveGet"},
-	}).Synthetic(route.Handlers("route.example"), route.Bindings("route.example"))
+	}).Synthetic(route.Handlers("route.example"), route.Bindings("route.example", routetest.JSONResultPackage))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,16 +129,16 @@ func TestErrorsLeaveOutputEmpty(t *testing.T) {
 		want    string
 	}{
 		{"syntax", "func Get(", nil, "route.example.go"},
-		{"unknown type", "func Get(value Missing)", nil, "undefined: Missing"},
-		{"missing provider", "func Get(value int)", nil, "no compatible getter"},
-		{"ambiguous providers", "func A() int; func B() int; func Get(value int)", []route.Option{route.Bindings("route.example")}, "ambiguous"},
+		{"unknown type", "func Get(value Missing) (any, error)", nil, "undefined: Missing"},
+		{"missing provider", "func Get(value int) (any, error)", nil, "no compatible getter"},
+		{"ambiguous providers", "func A() int; func B() int; func Get(value int) (any, error)", []route.Option{route.Bindings("route.example")}, "ambiguous"},
 		{"body type error", "func Get() { missing() }", nil, "undefined: missing"},
-		{"query option", "func Get()", []route.Option{route.QueryByName("query")}, "did not match"},
+		{"query option", "func Get() (any, error)", []route.Option{route.QueryByName("query")}, "did not match"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var output bytes.Buffer
 			env := routetest.Env{Packages: map[string]string{"route.example": tt.source}, OutputGo: &output}
-			err := env.Synthetic(append([]route.Option{route.Handlers("route.example")}, tt.options...)...)
+			err := env.Synthetic(append([]route.Option{route.Handlers("route.example"), route.Bindings(routetest.JSONResultPackage)}, tt.options...)...)
 			if err == nil || !strings.Contains(err.Error(), tt.want) || output.Len() != 0 {
 				t.Fatalf("expected %q without output, got %v, %q", tt.want, err, output.String())
 			}
@@ -158,7 +157,7 @@ func (shortWriter) Write([]byte) (int, error) { return 0, nil }
 func TestOutputErrors(t *testing.T) {
 	want := errors.New("writer failed")
 	for _, writer := range []io.Writer{failingWriter{want}, shortWriter{}} {
-		err := (routetest.Env{Packages: map[string]string{"route.example": "func Get()"}, OutputGo: writer}).Synthetic(route.Handlers("route.example"))
+		err := (routetest.Env{Packages: map[string]string{"route.example": "func Get() (any, error)"}, OutputGo: writer}).Synthetic(route.Handlers("route.example"), route.Bindings(routetest.JSONResultPackage))
 		if !errors.Is(err, want) && !errors.Is(err, io.ErrShortWrite) {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -166,7 +165,7 @@ func TestOutputErrors(t *testing.T) {
 	if err := (routetest.Env{}).Synthetic(); err == nil || !strings.Contains(err.Error(), "configure test output") {
 		t.Fatalf("missing output: %v", err)
 	}
-	if err := (routetest.Env{Packages: map[string]string{"route.example": "func Get()"}, OutputOpenAPI: io.Discard}).Synthetic(route.Handlers("route.example")); err == nil || !strings.Contains(err.Error(), "openapi.Enable") {
+	if err := (routetest.Env{Packages: map[string]string{"route.example": "func Get() (any, error)"}, OutputOpenAPI: io.Discard}).Synthetic(route.Handlers("route.example"), route.Bindings(routetest.JSONResultPackage)); err == nil || !strings.Contains(err.Error(), "openapi.Enable") {
 		t.Fatalf("OpenAPI without enabling generation: %v", err)
 	}
 }
@@ -184,10 +183,10 @@ func TestOutputGoSelection(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var output bytes.Buffer
 			err := (routetest.Env{
-				Packages:    map[string]string{"route.example": `func Get(); func Post()`},
+				Packages:    map[string]string{"route.example": `func Get() (any, error); func Post() (any, error)`},
 				OutputGo:    &output,
 				GoFunctions: tt.functions,
-			}).Synthetic(route.Handlers("route.example"))
+			}).Synthetic(route.Handlers("route.example"), route.Bindings(routetest.JSONResultPackage))
 			if tt.wantError != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantError) || output.Len() != 0 {
 					t.Fatalf("expected error %q and empty output, got %v, %s", tt.wantError, err, output.String())
@@ -217,23 +216,10 @@ func TestOutputGoSelection(t *testing.T) {
 func TestOpenAPIOptionsOrder(t *testing.T) {
 	enable := openapi.Enable()
 	prefix := openapi.PackagePrefix("route.example", "API")
-	source := `
-import "encoding/json"
-import "net/http"
+	packages := map[string]string{"route.example": routetest.JSONServeResult + `
 type Response struct { Title string }
-func ServeResult(w http.ResponseWriter, r *http.Request, run func() (any, error)) {
-    value, err := run()
-    if err != nil {
-        http.Error(w, err.Error(), http.StatusInternalServerError)
-        return
-    }
-    w.Header().Set("Content-Type", "application/json")
-    json.NewEncoder(w).Encode(value)
-}
-func Get() Response
-`
-	packages := maps.Clone(jsonPackages)
-	packages["route.example"] = source
+func Get() (Response, error)
+`}
 	for _, tt := range []struct {
 		name       string
 		options    []route.Option
@@ -256,20 +242,4 @@ func Get() Response
 			}
 		})
 	}
-}
-
-var jsonPackages = map[string]string{
-	"net/http": `package http
-type Header map[string][]string
-func (Header) Set(string, string)
-type ResponseWriter interface { Header() Header; Write([]byte) (int, error); WriteHeader(int) }
-type Request struct{}
-func Error(ResponseWriter, string, int)
-const StatusInternalServerError = 500
-`,
-	"encoding/json": `package json
-type Encoder struct{}
-func NewEncoder(interface { Write([]byte) (int, error) }) *Encoder
-func (*Encoder) Encode(any) error
-`,
 }

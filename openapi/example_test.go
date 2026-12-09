@@ -13,10 +13,10 @@ func ExampleEnable() {
 	err := (routetest.Env{
 		Packages: map[string]string{"route.example": `
 // GetStatus reports service health.
-func GetStatus(filter struct{ Verbose *bool })
+func GetStatus(filter struct{ Verbose *bool }) (string, error)
 `},
 		OutputOpenAPI: os.Stdout,
-	}).Synthetic(route.Handlers("route.example"), openapi.Enable(),
+	}).Synthetic(route.Handlers("route.example"), route.Bindings(routetest.JSONResultPackage), openapi.Enable(),
 		route.QueryByName("filter"))
 	if err != nil {
 		panic(err)
@@ -39,6 +39,10 @@ func GetStatus(filter struct{ Verbose *bool })
 	//       responses:
 	//         "200":
 	//           description: OK
+	//           content:
+	//             application/json:
+	//               schema:
+	//                 type: string
 	//         "500":
 	//           $ref: '#/components/responses/Error500'
 	// components:
@@ -51,39 +55,15 @@ func GetStatus(filter struct{ Verbose *bool })
 	//             type: string
 }
 
-// Package sources, including the JSON signatures needed by ServeResult,
-// belong to the environment. The prefix rule renames ModelDatabase to APIDatabase.
+// The prefix rule renames ModelDatabase to APIDatabase.
 func ExamplePackagePrefix() {
 	err := (routetest.Env{
 		Packages: map[string]string{
-			"net/http": `package http
-type Header map[string][]string
-func (Header) Set(string, string)
-type ResponseWriter interface { Header() Header; Write([]byte) (int, error); WriteHeader(int) }
-type Request struct{}
-func Error(ResponseWriter, string, int)
-const StatusInternalServerError = 500
-`,
-			"encoding/json": `package json
-type Encoder struct{}
-func NewEncoder(interface { Write([]byte) (int, error) }) *Encoder
-func (*Encoder) Encode(any) error
-`,
 			"example.com/model": `package model; type Database struct{ ID string }`,
 			"route.example": `
-import "encoding/json"
-import "net/http"
 import "example.com/model"
-func ServeResult(w http.ResponseWriter, r *http.Request, run func() (any, error)) {
-    value, err := run()
-    if err != nil {
-        http.Error(w, err.Error(), http.StatusInternalServerError)
-        return
-    }
-    w.Header().Set("Content-Type", "application/json")
-    json.NewEncoder(w).Encode(value)
-}
-func GetDatabase() model.Database
+` + routetest.JSONServeResult + `
+func GetDatabase() (model.Database, error)
 `,
 		},
 		OutputOpenAPI: os.Stdout,

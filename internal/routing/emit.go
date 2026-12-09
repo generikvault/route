@@ -90,34 +90,22 @@ type adapterEmitter struct {
 
 func emitAdapter(file *generate.File, plan routingPlan, handler handlerPlan, constructor []ast.Expr, signature *ast.FuncType, body *generate.Block) error {
 	ctx := body.Name("ctx")
-	w := member(ctx, "Writer")
 	e := adapterEmitter{
 		file: file, handler: handler,
 		routeContext:  ctx,
 		request:       member(ctx, "Request"),
 		values:        make([]ast.Expr, len(handler.bindings)),
 		constructor:   constructor,
-		returnsResult: plan.serveResult.Func != nil,
+		returnsResult: true,
 	}
 	signature.Params.List = []*ast.Field{
 		field(ctx, packageMember(file, routerPackage, "router", "Context")),
 	}
-	var results []*ast.Field
-	if e.returnsResult {
-		results = append(results, field(nil, ast.NewIdent("any")))
-	}
-	results = append(results, field(nil, ast.NewIdent("error")))
-	run, work := body.FuncLit(functionType(nil, results...))
+	run, work := body.FuncLit(functionType(nil, field(nil, ast.NewIdent("any")), field(nil, ast.NewIdent("error"))))
 	if err := e.bind(work, 0); err != nil {
 		return err
 	}
-	if e.returnsResult {
-		body.Call(invoke(file.Symbol(plan.serveResult.Func), w, e.request, run))
-	} else {
-		workFailure, workErr := body.IfDefine("err", invoke(run), hasError)
-		workFailure.Call(invoke(packageMember(file, "net/http", "http", "Error"), w, invoke(member(workErr, "Error")),
-			packageMember(file, "net/http", "http", "StatusInternalServerError")))
-	}
+	body.Call(invoke(file.Symbol(plan.serveResult.Func), member(ctx, "Writer"), e.request, run))
 	return nil
 }
 

@@ -120,9 +120,6 @@ func planHandlers(declarations []project.Function, source routingTypes, bindings
 		if err := handler.checkProviderPrefixes(cfg.providerPrefixes); err != nil {
 			return plan, fmt.Errorf("%s: %w", decl, err)
 		}
-		if handler.result != nil && plan.serveResult.Func == nil {
-			return plan, fmt.Errorf("%s: value-returning handler requires a ServeResult in a binding package", decl)
-		}
 		key := fmt.Sprintf("%s %q %t", method, handler.path, handler.remainder != "")
 		if existing, ok := paths[key]; ok {
 			segments := slices.Clone(handler.path)
@@ -141,6 +138,9 @@ func planHandlers(declarations []project.Function, source routingTypes, bindings
 	}
 	if len(plan.handlers) == 0 {
 		return plan, fmt.Errorf("no exported HTTP-prefixed handlers found in the resolved sources")
+	}
+	if plan.serveResult.Func == nil {
+		return plan, fmt.Errorf("%s: missing ServeResult: select a package defining it with route.Bindings", plan.handlers[0].Function)
 	}
 	for _, argument := range plan.constructor {
 		if argument.typ == nil {

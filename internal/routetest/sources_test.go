@@ -25,12 +25,18 @@ func TestAnalysisOwnsItsEmissionPlan(t *testing.T) {
 	if err := route.Handlers("route.example")(&cfg); err != nil {
 		t.Fatal(err)
 	}
+	if err := route.Bindings(JSONResultPackage)(&cfg); err != nil {
+		t.Fatal(err)
+	}
 	if err := env.synthetic(cfg); err != nil {
 		t.Fatal(err)
 	}
 	cfg.Analyzer = compiler
 	// Duplicates exercise deduplication without allowing it to change the input.
-	selected := generator.Sources{Handlers: []project.Function{sources.Handlers[0], sources.Handlers[0], sources.Handlers[1]}}
+	selected := generator.Sources{
+		Bindings: sources.Bindings,
+		Handlers: []project.Function{sources.Handlers[0], sources.Handlers[0], sources.Handlers[1]},
+	}
 	first, err := cfg.Analyzer.Analyze(p, selected)
 	if err != nil {
 		t.Fatal(err)
@@ -38,7 +44,7 @@ func TestAnalysisOwnsItsEmissionPlan(t *testing.T) {
 	if selected.Handlers[1].Func != sources.Handlers[0].Func || selected.Handlers[2].Func != sources.Handlers[1].Func {
 		t.Fatal("analysis changed the source-owned declarations")
 	}
-	if _, err := cfg.Analyzer.Analyze(p, generator.Sources{Handlers: sources.Handlers[1:]}); err != nil {
+	if _, err := cfg.Analyzer.Analyze(p, generator.Sources{Bindings: sources.Bindings, Handlers: sources.Handlers[1:]}); err != nil {
 		t.Fatal(err)
 	}
 	// Even an unrelated emitter instance must use the supplied analysis, not

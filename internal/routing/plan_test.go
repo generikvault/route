@@ -25,7 +25,7 @@ func TestProviderDependencies(t *testing.T) {
 			source: `
 func DefaultInt() int
 func Generic[T any]() T { var value T; return value }
-func Get(value int)
+func Get(value int) (any, error)
 `,
 			providers: []string{"Generic"},
 			defaults:  []string{"DefaultInt"},
@@ -35,7 +35,7 @@ func Get(value int)
 			source: `
 func DefaultInt() int
 func Generic[T ~string]() T { var value T; return value }
-func Get(value int)
+func Get(value int) (any, error)
 `,
 			providers: []string{"DefaultInt"},
 			defaults:  []string{"DefaultInt"},
@@ -47,7 +47,7 @@ func Get(value int)
 func Database(id string) *DB
 func User(database *DB) *U
 func Action(db *DB, user *U) *A
-func Get(user *U, action *A, database *DB, again *U)
+func Get(user *U, action *A, database *DB, again *U) (any, error)
 `,
 			providers: []string{"Database", "User", "Action"},
 			path:      []string{"database", ""},
@@ -59,7 +59,7 @@ func Get(user *U, action *A, database *DB, again *U)
 func Int(id string) int
 func User(source int) *U
 func Action(target int) *A
-func Get(user *U, action *A, source int)
+func Get(user *U, action *A, source int) (any, error)
 `,
 			providers: []string{"Int", "User", "Int", "Action"},
 			path:      []string{"source", "", "target", ""},
@@ -71,7 +71,7 @@ func LeftByName() int
 func RightByName() int
 func User(left int) *U
 func Action(right int) *A
-func Get(user *U, action *A, left int)
+func Get(user *U, action *A, left int) (any, error)
 `,
 			providers: []string{"LeftByName", "User", "RightByName", "Action"},
 		},
@@ -82,7 +82,7 @@ func ValueByName[T any](seed T) T { return seed }
 func SeedByName[T any]() T { var seed T; return seed }
 func User(value int) *U
 func Action(value string) *A
-func Get(value int, user *U, action *A)
+func Get(value int, user *U, action *A) (any, error)
 `,
 			providers: []string{"SeedByName", "ValueByName", "User", "SeedByName", "ValueByName", "Action"},
 		},
@@ -91,7 +91,7 @@ func Get(value int, user *U, action *A)
 			source: `
 func ValueByName[T any](request *T) T { return *request }
 func User(value Request) *U
-func Get(user *U)
+func Get(user *U) (any, error)
 `,
 			providers: []string{"ValueByName", "User"},
 		},
@@ -100,7 +100,7 @@ func Get(user *U)
 			source: `
 func DatabasePath() *DB
 func UserNamedPath(db *DB) *U
-func Get(user *U)
+func Get(user *U) (any, error)
 `,
 			providers: []string{"DatabasePath", "UserNamedPath"},
 		},
@@ -109,7 +109,7 @@ func Get(user *U)
 			source: `
 func Text() string
 func Database(namedPath string) *DB
-func Get(db *DB)
+func Get(db *DB) (any, error)
 `,
 			providers: []string{"Text", "Database"},
 		},
@@ -119,7 +119,7 @@ func Get(db *DB)
 // Path: files/{tail...}
 func Tail(tail []string) []string
 func User(tail []string) *U
-func Get(user *U, again []string)
+func Get(user *U, again []string) (any, error)
 `,
 			providers: []string{"Tail", "User"},
 			path:      []string{"files"},
@@ -128,7 +128,7 @@ func Get(user *U, again []string)
 			name: "self cycle",
 			source: `
 func Database(db *DB) *DB
-func Get(db *DB)
+func Get(db *DB) (any, error)
 `,
 			wantError: "provider dependency cycle: fixture.Database -> fixture.Database",
 		},
@@ -137,7 +137,7 @@ func Get(db *DB)
 			source: `
 func Database(user *U) *DB
 func User(db *DB) *U
-func Get(db *DB)
+func Get(db *DB) (any, error)
 `,
 			wantError: "provider dependency cycle: fixture.Database -> fixture.User -> fixture.Database",
 		},
@@ -145,7 +145,7 @@ func Get(db *DB)
 			name: "missing dependency",
 			source: `
 func User(db *DB) *U
-func Get(user *U)
+func Get(user *U) (any, error)
 `,
 			wantError: "dependency db: no compatible getter",
 		},
@@ -155,7 +155,7 @@ func Get(user *U)
 func Database() *DB
 func OtherDatabase() *DB
 func User(db *DB) *U
-func Get(user *U)
+func Get(user *U) (any, error)
 `,
 			wantError: "dependency db: ambiguous getters",
 		},
@@ -163,7 +163,7 @@ func Get(user *U)
 			name: "unnamed dependency",
 			source: `
 func User(*DB) *U
-func Get(user *U)
+func Get(user *U) (any, error)
 `,
 			wantError: "must be named",
 		},
@@ -174,7 +174,7 @@ func Get(user *U)
 func Tail(tail []string) []string
 // Path: user
 func User(tail []string) *U
-func Get(user *U)
+func Get(user *U) (any, error)
 `,
 			wantError: "cannot add a path segment after the remaining path",
 		},

@@ -17,16 +17,16 @@ func ProvideResource(value string) *Resource { return &Resource{ID: value} }
 // Path: check
 func ProvideCheck() Check { return Check{City: "Berlin"} }
 
-func GetStatus(status route.Fixed, id string, count int, enabled bool, ratio float64) error {
+func GetStatus(status route.Fixed, id string, count int, enabled bool, ratio float64) (any, error) {
 	if id != "a/b" || count != 12 || !enabled || ratio != 1.5 {
-		return fmt.Errorf("unexpected values: %q, %d, %t, %g", id, count, enabled, ratio)
+		return nil, fmt.Errorf("unexpected values: %q, %d, %t, %g", id, count, enabled, ratio)
 	}
-	return nil
+	return nil, nil
 }
 
-func GetExternal(resource, again *Resource, check Check) error {
+func GetExternal(resource, again *Resource, check Check) (any, error) {
 	if resource.ID != "42" || again != resource || check.City != "Berlin" {
-		return fmt.Errorf("unexpected resources: %+v, %+v, %+v", resource, again, check)
+		return nil, fmt.Errorf("unexpected resources: %+v, %+v, %+v", resource, again, check)
 	}
-	return nil
+	return nil, nil
 }

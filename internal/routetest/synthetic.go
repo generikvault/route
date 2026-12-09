@@ -3,6 +3,7 @@ package routetest
 import (
 	"fmt"
 	"maps"
+	"slices"
 
 	"github.com/generikvault/route"
 	"github.com/generikvault/route/internal/generator"
@@ -39,6 +40,10 @@ func (env Env) synthetic(cfg generator.Config) error {
 	packages := make(map[string]string, len(syntheticPackages)+len(env.Packages))
 	maps.Copy(packages, syntheticPackages)
 	maps.Copy(packages, env.Packages)
+	selected := append(inputs.Options.Packages, inputs.Options.Imports...)
+	if _, exists := packages[JSONResultPackage]; !exists && slices.Contains(selected, JSONResultPackage) {
+		packages[JSONResultPackage] = "package testresult\n" + JSONServeResult
+	}
 	sources := make(map[string]project.PackageSource, len(packages))
 	for path, content := range packages {
 		source, err := parsePackageSource(path, content)
@@ -54,7 +59,7 @@ func (env Env) synthetic(cfg generator.Config) error {
 	if err := p.AddSources(sources); err != nil {
 		return err
 	}
-	for _, path := range append(inputs.Options.Packages, inputs.Options.Imports...) {
+	for _, path := range selected {
 		if p.Package(path) == nil && path != "unsafe" {
 			return fmt.Errorf("package %q is not available in the environment", path)
 		}
@@ -89,6 +94,7 @@ type Context interface {
 	"net/http": `package http
 import "context"
 type Header map[string][]string
+func (Header) Set(key, value string)
 type ResponseWriter interface {
  Header() Header
  Write([]byte) (int, error)
@@ -96,5 +102,14 @@ type ResponseWriter interface {
 }
 type Request struct{}
 func (*Request) Context() context.Context
+func Error(w ResponseWriter, error string, code int)
+const StatusNoContent = 204
+const StatusInternalServerError = 500
+`,
+	"encoding/json": `package json
+func Marshal(v any) ([]byte, error)
+`,
+	"log": `package log
+func Printf(format string, v ...any)
 `,
 }

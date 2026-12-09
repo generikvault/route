@@ -68,62 +68,62 @@ var _ bindings.User
 	}{
 		{
 			name:     "dependencies shared with direct arguments and non-provider inputs",
-			handlers: `func Get(ctx context.Context, request *http.Request, resource Resource, user bindings.User, again Resource, query struct{ Limit int }) {}`,
+			handlers: `func Get(ctx context.Context, request *http.Request, resource Resource, user bindings.User, again Resource, query struct{ Limit int }) (any, error) { return nil, nil }`,
 		},
 		{
 			name:     "public alternative and overlapping selectors",
-			handlers: `func Get(public bindings.PublicAccess, api bindings.V2, query struct{ Limit int }) {}`,
+			handlers: `func Get(public bindings.PublicAccess, api bindings.V2, query struct{ Limit int }) (any, error) { return nil, nil }`,
 			extra:    require.ProviderPrefix(require.ExactlyOne(require.Named("public"), require.Type[PublicAccess]())),
 		},
 		{
 			name: "method receiver dependencies",
 			handlers: `type Controller struct{}
-func (receiver Controller) Get(query struct{ Limit int }) {}`,
+func (receiver Controller) Get(query struct{ Limit int }) (any, error) { return nil, nil }`,
 		},
 		{
 			name:     "named type and normalized name",
-			handlers: `func Get(userID bindings.User, api bindings.V2, query struct{ Limit int }) {}`,
+			handlers: `func Get(userID bindings.User, api bindings.V2, query struct{ Limit int }) (any, error) { return nil, nil }`,
 			extra:    require.ProviderPrefix(require.ExactlyOne(require.NamedType[User]("userId")), require.ExactlyOne(require.Named("api"))),
 		},
 		{
 			name:      "missing auth",
-			handlers:  `func Get(api bindings.V2, query struct{ Limit int }) {}`,
+			handlers:  `func Get(api bindings.V2, query struct{ Limit int }) (any, error) { return nil, nil }`,
 			wantError: "provider prefix requirement 1: expected exactly one binding matching require_test.User or require_test.PublicAccess, found 0",
 		},
 		{
 			name:      "missing prefix",
-			handlers:  `func Get(user bindings.User, query struct{ Limit int }) {}`,
+			handlers:  `func Get(user bindings.User, query struct{ Limit int }) (any, error) { return nil, nil }`,
 			wantError: "provider prefix requirement 2: expected exactly one binding matching require_test.V2, found 0",
 		},
 		{
 			name:      "wrong order",
-			handlers:  `func Get(api bindings.V2, user bindings.User, query struct{ Limit int }) {}`,
+			handlers:  `func Get(api bindings.V2, user bindings.User, query struct{ Limit int }) (any, error) { return nil, nil }`,
 			wantError: "provider prefix requirement 1: expected require_test.User or require_test.PublicAccess, got",
 		},
 		{
 			name:      "additional auth alternative after prefix",
-			handlers:  `func Get(user bindings.User, api bindings.V2, public bindings.PublicAccess, query struct{ Limit int }) {}`,
+			handlers:  `func Get(user bindings.User, api bindings.V2, public bindings.PublicAccess, query struct{ Limit int }) (any, error) { return nil, nil }`,
 			wantError: "found 2",
 		},
 		{
 			name:      "distinct bindings from same delivered type",
-			handlers:  `func Get(user bindings.User, api bindings.V2, other bindings.User, query struct{ Limit int }) {}`,
+			handlers:  `func Get(user bindings.User, api bindings.V2, other bindings.User, query struct{ Limit int }) (any, error) { return nil, nil }`,
 			wantError: "found 2",
 		},
 		{
 			name:      "dependency preceding auth is part of prefix",
-			handlers:  `func Get(preceded Resource, query struct{ Limit int }) {}`,
+			handlers:  `func Get(preceded Resource, query struct{ Limit int }) (any, error) { return nil, nil }`,
 			wantError: "provider prefix requirement 1: expected require_test.User or require_test.PublicAccess, got",
 		},
 		{
 			name:      "same provider with distinct path names counts twice",
-			handlers:  `func Get(user bindings.User, api bindings.V2, left, right int, query struct{ Limit int }) {}`,
+			handlers:  `func Get(user bindings.User, api bindings.V2, left, right int, query struct{ Limit int }) (any, error) { return nil, nil }`,
 			extra:     require.ProviderPrefix(require.ExactlyOne(require.Type[User]()), require.ExactlyOne(require.Type[V2]()), require.ExactlyOne(require.Type[int]())),
 			wantError: "provider prefix requirement 3: expected exactly one binding matching int, found 2",
 		},
 		{
 			name:      "name and type must both match",
-			handlers:  `func Get(user bindings.User, api bindings.V2, query struct{ Limit int }) {}`,
+			handlers:  `func Get(user bindings.User, api bindings.V2, query struct{ Limit int }) (any, error) { return nil, nil }`,
 			extra:     require.ProviderPrefix(require.ExactlyOne(require.NamedType[PublicAccess]("user"))),
 			wantError: "argument \"user\" of type require_test.PublicAccess, found 0",
 		},
@@ -135,7 +135,7 @@ func (receiver Controller) Get(query struct{ Limit int }) {}`,
 			output.WriteString(previous)
 			options := []route.Option{
 				route.Handlers("route.example"),
-				route.Bindings("route.example"),
+				route.Bindings("route.example", routetest.JSONResultPackage),
 				route.QueryByName("query"),
 				require.ProviderPrefix(
 					require.ExactlyOne(require.Type[User](), require.Type[PublicAccess]()),

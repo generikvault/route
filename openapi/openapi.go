@@ -78,19 +78,7 @@ func emitDocument(name string, handlers []generator.Route, serveSource project.F
 	handlerResponses := make([]map[string]openAPIResponse, len(handlers))
 	for i, handler := range handlers {
 		var err error
-		if serveSource.Func != nil {
-			handlerResponses[i], err = serveResponses(serveSource, handler.Result, schemas)
-		} else if handler.Result != nil {
-			err = fmt.Errorf("value-returning handler requires ServeResult source for OpenAPI")
-		} else {
-			// These are the generated adapter's actual responses without ServeResult.
-			handlerResponses[i] = map[string]openAPIResponse{
-				"200": {Description: "OK"},
-				"500": {Description: "Internal Server Error", Content: map[string]openAPIMediaType{
-					"text/plain; charset=utf-8": {Schema: openAPISchema{Type: "string"}},
-				}},
-			}
-		}
+		handlerResponses[i], err = serveResponses(serveSource, handler.Result, schemas)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", handler.Function, err)
 		}
